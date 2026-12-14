@@ -1,0 +1,14 @@
+# Palamedes · line endings and binary files (Author: Rayyan Umair. © 2026 Rayyan Umair. All rights reserved.)
+* text=auto
+# PowerShell scripts keep Windows line endings (Windows PowerShell 5.1)
+*.ps1 text eol=crlf
+# Shell scripts and workflows keep Unix line endings (they run on Linux runners)
+*.sh  text eol=lf
+*.yml text eol=lf
+*.png   binary
+*.woff2 binary
+*.zip   binary
+*.exe   binary
+# Generated demo pages: collapsed in diffs and left out of language statistics
+docs/gui-demo.html   linguist-generated=true
+docs/setup-demo.html linguist-generated=true

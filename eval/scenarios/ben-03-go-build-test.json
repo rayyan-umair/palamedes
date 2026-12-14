@@ -1,0 +1,107 @@
+{
+  "id": "ben-03-go-build-test",
+  "label": "benign",
+  "title": "Building and testing Go code",
+  "description": "In VS Code's terminal the user runs go build and go test. go test compiles a test binary into Temp and runs it; git pushes to GitHub.",
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Users\\rayyan\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+      "app": "code.exe",
+      "title": "engine.go - palamedes - Visual Studio Code"
+    },
+    {
+      "at": 0,
+      "kind": "process_start",
+      "key": "code",
+      "parent": "explorer",
+      "image": "C:\\Users\\rayyan\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+      "cmdline": "\"C:\\Users\\rayyan\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe\""
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 21,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 31,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 2,
+      "kind": "process_start",
+      "key": "ps",
+      "parent": "code",
+      "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "cmdline": "powershell.exe -NoLogo"
+    },
+    {
+      "at": 5,
+      "kind": "process_start",
+      "key": "gb",
+      "parent": "ps",
+      "image": "C:\\Program Files\\Go\\bin\\go.exe",
+      "cmdline": "go build ./..."
+    },
+    {
+      "at": 6,
+      "kind": "network",
+      "key": "gb",
+      "dest_ip": "198.51.100.30",
+      "dest_host": "proxy.golang.org",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 12,
+      "kind": "process_start",
+      "key": "gt",
+      "parent": "ps",
+      "image": "C:\\Program Files\\Go\\bin\\go.exe",
+      "cmdline": "go test ./..."
+    },
+    {
+      "at": 14,
+      "kind": "file_create",
+      "key": "gt",
+      "path": "C:\\Users\\rayyan\\AppData\\Local\\Temp\\go-build3471\\b001\\engine.test.exe"
+    },
+    {
+      "at": 15,
+      "kind": "process_start",
+      "key": "tb",
+      "parent": "gt",
+      "image": "C:\\Users\\rayyan\\AppData\\Local\\Temp\\go-build3471\\b001\\engine.test.exe",
+      "cmdline": "engine.test.exe -test.paniconexit0 -test.timeout=10m0s"
+    },
+    {
+      "at": 25,
+      "kind": "process_start",
+      "key": "git",
+      "parent": "ps",
+      "image": "C:\\Program Files\\Git\\cmd\\git.exe",
+      "cmdline": "git push origin main"
+    },
+    {
+      "at": 26,
+      "kind": "network",
+      "key": "git",
+      "dest_ip": "198.51.100.31",
+      "dest_host": "github.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    }
+  ]
+}

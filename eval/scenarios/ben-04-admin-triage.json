@@ -1,0 +1,100 @@
+{
+  "id": "ben-04-admin-triage",
+  "label": "benign",
+  "title": "Declared system administration: network triage",
+  "description": "The user declares 'system administration' and, in an admin terminal, runs whoami, ipconfig, systeminfo, netstat and tasklist: the same tools an intruder would, for an explained reason.",
+  "declared_task": "system administration",
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\WindowsTerminal.exe",
+      "app": "windowsterminal.exe",
+      "title": "Administrator: Windows PowerShell"
+    },
+    {
+      "at": 0,
+      "kind": "process_start",
+      "key": "wt",
+      "parent": "explorer",
+      "image": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\WindowsTerminal.exe",
+      "cmdline": "\"C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\WindowsTerminal.exe\""
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 21,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 31,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 1,
+      "kind": "process_start",
+      "key": "ps",
+      "parent": "wt",
+      "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "cmdline": "powershell.exe -NoLogo"
+    },
+    {
+      "at": 4,
+      "kind": "process_start",
+      "key": "w",
+      "parent": "ps",
+      "image": "C:\\Windows\\System32\\whoami.exe",
+      "cmdline": "whoami /priv"
+    },
+    {
+      "at": 8,
+      "kind": "process_start",
+      "key": "i",
+      "parent": "ps",
+      "image": "C:\\Windows\\System32\\ipconfig.exe",
+      "cmdline": "ipconfig /all"
+    },
+    {
+      "at": 14,
+      "kind": "process_start",
+      "key": "s",
+      "parent": "ps",
+      "image": "C:\\Windows\\System32\\systeminfo.exe",
+      "cmdline": "systeminfo"
+    },
+    {
+      "at": 20,
+      "kind": "process_start",
+      "key": "n",
+      "parent": "ps",
+      "image": "C:\\Windows\\System32\\netstat.exe",
+      "cmdline": "netstat -ano"
+    },
+    {
+      "at": 26,
+      "kind": "process_start",
+      "key": "t",
+      "parent": "ps",
+      "image": "C:\\Windows\\System32\\tasklist.exe",
+      "cmdline": "tasklist /svc"
+    },
+    {
+      "at": 32,
+      "kind": "process_start",
+      "key": "q",
+      "parent": "ps",
+      "image": "C:\\Windows\\System32\\schtasks.exe",
+      "cmdline": "schtasks /query /fo LIST"
+    }
+  ]
+}

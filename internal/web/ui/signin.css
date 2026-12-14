@@ -1,0 +1,32 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Palamedes (codename OSIA) · Intent-Behaviour Divergence for the endpoint
+
+   File:         internal/web/ui/signin.css
+   Description:  Styles for the sign-in notice, shown when the dashboard is
+                 opened without the one-time link printed in the terminal.
+   Author:       Rayyan Umair
+   Copyright:    © 2026 Rayyan Umair. All rights reserved.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url(/fonts/plex-sans-400.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap; src: url(/fonts/plex-sans-600.woff2) format("woff2"); }
+
+:root { color-scheme: light dark; }
+body {
+  margin: 0; min-height: 100vh; display: grid; place-items: center;
+  font: 14px/20px "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  background: #f2f4f7; color: #161b22;
+}
+main { width: 380px; padding: 28px 28px 24px; background: #fff; border: 1px solid #e1e5eb; border-radius: 4px; }
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+h1 { font-size: 16px; font-weight: 600; margin: 0; }
+h2 { font-size: 20px; line-height: 28px; font-weight: 600; margin: 0 0 8px; }
+p { color: #4b5563; margin: 0 0 8px; }
+.small { font-size: 12px; color: #6b7380; margin-top: 16px; padding-top: 12px; border-top: 1px solid #e1e5eb; }
+code { font-family: "IBM Plex Mono", Consolas, monospace; font-size: 12.5px; }
+@media (prefers-color-scheme: dark) {
+  body { background: #0e1115; color: #e7eaef; }
+  main { background: #161a20; border-color: #262c35; }
+  p { color: #aab2bf; }
+  .small { color: #8a93a1; border-color: #262c35; }
+}

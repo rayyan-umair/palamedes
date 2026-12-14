@@ -1,0 +1,60 @@
+{
+  "id": "ben-05-windows-update-away",
+  "label": "benign",
+  "title": "Windows Update while the user is away",
+  "description": "Nobody is at the keyboard. Windows Update downloads and installs a cumulative update through its own services.",
+  "steps": [
+    {
+      "at": 10,
+      "kind": "process_start",
+      "key": "mou",
+      "parent": "svchost",
+      "image": "C:\\Windows\\System32\\MoUsoCoreWorker.exe",
+      "cmdline": "MoUsoCoreWorker.exe -Embedding"
+    },
+    {
+      "at": 12,
+      "kind": "network",
+      "key": "mou",
+      "dest_ip": "198.51.100.40",
+      "dest_host": "update.microsoft.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 20,
+      "kind": "process_start",
+      "key": "ti",
+      "parent": "services",
+      "image": "C:\\Windows\\WinSxS\\amd64_microsoft-windows-servicingstack_31bf3856ad364e35_10.0.26100.2894_none\\TiWorker.exe",
+      "cmdline": "TiWorker.exe -Embedding"
+    },
+    {
+      "at": 25,
+      "kind": "file_create",
+      "key": "ti",
+      "path": "C:\\Windows\\WinSxS\\amd64_microsoft-windows-kernel\\ntoskrnl.exe"
+    },
+    {
+      "at": 28,
+      "kind": "registry",
+      "key": "ti",
+      "path": "HKLM\\System\\CurrentControlSet\\Services\\WaaSMedicSvc\\Start",
+      "value": "DWORD (0x00000003)"
+    },
+    {
+      "at": 35,
+      "kind": "process_start",
+      "key": "msi",
+      "parent": "services",
+      "image": "C:\\Windows\\System32\\msiexec.exe",
+      "cmdline": "msiexec.exe /V"
+    },
+    {
+      "at": 38,
+      "kind": "file_create",
+      "key": "msi",
+      "path": "C:\\Windows\\Installer\\4f2a1.msi"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+# Palamedes · build output and local data (never commit telemetry or keys)
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+/eval/results/*.json
+evidence.log
+evidence.key
+privacy.salt
+baseline.json
+/events/
+/checkpoints/
+settings.json
+secrets.json
+setup-state.json
+stop.request
+*.log

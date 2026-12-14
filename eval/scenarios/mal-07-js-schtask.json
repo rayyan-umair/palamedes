@@ -1,0 +1,61 @@
+{
+  "id": "mal-07-js-schtask",
+  "label": "malicious",
+  "title": "Script attachment schedules itself",
+  "description": "During a chat, a JavaScript attachment run from Downloads creates a scheduled task and drops its payload.",
+  "techniques": [
+    "T1204.002",
+    "T1059.007",
+    "T1053.005"
+  ],
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\WindowsApps\\MSTeams\\ms-teams.exe",
+      "app": "ms-teams.exe",
+      "title": "Chat | Microsoft Teams"
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 3,
+      "kind": "process_start",
+      "key": "ws",
+      "parent": "explorer",
+      "image": "C:\\Windows\\System32\\wscript.exe",
+      "cmdline": "wscript.exe C:\\Users\\rayyan\\Downloads\\Payment_Advice.js"
+    },
+    {
+      "at": 5,
+      "kind": "process_start",
+      "key": "st",
+      "parent": "ws",
+      "image": "C:\\Windows\\System32\\schtasks.exe",
+      "cmdline": "schtasks /create /sc minute /mo 30 /tn \"OneDrive Sync Health\" /tr \"C:\\Users\\rayyan\\AppData\\Roaming\\odsh.exe\""
+    },
+    {
+      "at": 6,
+      "kind": "file_create",
+      "key": "ws",
+      "path": "C:\\Users\\rayyan\\AppData\\Roaming\\odsh.exe"
+    },
+    {
+      "at": 8,
+      "kind": "network",
+      "key": "ws",
+      "dest_ip": "203.0.113.61",
+      "dest_host": "203.0.113.61",
+      "dest_port": 443,
+      "proto": "tcp"
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "id": "ben-01-install-vscode",
+  "label": "benign",
+  "title": "Installing Visual Studio Code",
+  "description": "The user runs the VS Code installer from Downloads. It downloads components, writes program files and registers itself.",
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Users\\rayyan\\Downloads\\VSCodeUserSetup-x64-1.96.2.exe",
+      "app": "vscodeusersetup-x64-1.96.2.exe",
+      "title": "Setup - Microsoft Visual Studio Code (User)"
+    },
+    {
+      "at": 0,
+      "kind": "process_start",
+      "key": "setup",
+      "parent": "explorer",
+      "image": "C:\\Users\\rayyan\\Downloads\\VSCodeUserSetup-x64-1.96.2.exe",
+      "cmdline": "\"C:\\Users\\rayyan\\Downloads\\VSCodeUserSetup-x64-1.96.2.exe\""
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 21,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 3,
+      "kind": "network",
+      "key": "setup",
+      "dest_ip": "198.51.100.10",
+      "dest_host": "update.code.visualstudio.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 6,
+      "kind": "process_start",
+      "key": "tmp",
+      "parent": "setup",
+      "image": "C:\\Users\\rayyan\\AppData\\Local\\Temp\\is-8TQ2K.tmp\\VSCodeUserSetup-x64-1.96.2.tmp",
+      "cmdline": "\"C:\\Users\\rayyan\\AppData\\Local\\Temp\\is-8TQ2K.tmp\\VSCodeUserSetup-x64-1.96.2.tmp\""
+    },
+    {
+      "at": 8,
+      "kind": "file_create",
+      "key": "tmp",
+      "path": "C:\\Users\\rayyan\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe"
+    },
+    {
+      "at": 9,
+      "kind": "file_create",
+      "key": "tmp",
+      "path": "C:\\Users\\rayyan\\AppData\\Local\\Programs\\Microsoft VS Code\\ffmpeg.dll"
+    },
+    {
+      "at": 10,
+      "kind": "registry",
+      "key": "tmp",
+      "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{771FD6B0}_is1\\DisplayName",
+      "value": "Microsoft Visual Studio Code (User)"
+    },
+    {
+      "at": 20,
+      "kind": "process_start",
+      "key": "code",
+      "parent": "tmp",
+      "image": "C:\\Users\\rayyan\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+      "cmdline": "\"C:\\Users\\rayyan\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe\""
+    },
+    {
+      "at": 22,
+      "kind": "network",
+      "key": "code",
+      "dest_ip": "198.51.100.11",
+      "dest_host": "marketplace.visualstudio.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    }
+  ]
+}

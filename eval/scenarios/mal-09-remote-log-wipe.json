@@ -1,0 +1,78 @@
+{
+  "id": "mal-09-remote-log-wipe",
+  "label": "malicious",
+  "title": "Remote service clears logs and shadow copies",
+  "description": "While the user writes a document, a PsExec-style service runs commands that clear the Security and System logs and delete shadow copies.",
+  "techniques": [
+    "T1569.002",
+    "T1070.001",
+    "T1490"
+  ],
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+      "app": "winword.exe",
+      "title": "Lab report.docx - Word"
+    },
+    {
+      "at": 0,
+      "kind": "process_start",
+      "key": "word",
+      "parent": "explorer",
+      "image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+      "cmdline": "\"C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE\""
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 4,
+      "kind": "process_start",
+      "key": "psx",
+      "parent": "services",
+      "image": "C:\\Windows\\PSEXESVC.exe",
+      "cmdline": "\"C:\\Windows\\PSEXESVC.exe\""
+    },
+    {
+      "at": 5,
+      "kind": "process_start",
+      "key": "cmd",
+      "parent": "psx",
+      "image": "C:\\Windows\\System32\\cmd.exe",
+      "cmdline": "cmd.exe /c wevtutil cl Security & wevtutil cl System & vssadmin delete shadows /all /quiet"
+    },
+    {
+      "at": 6,
+      "kind": "process_start",
+      "key": "w1",
+      "parent": "cmd",
+      "image": "C:\\Windows\\System32\\wevtutil.exe",
+      "cmdline": "wevtutil cl Security"
+    },
+    {
+      "at": 7,
+      "kind": "process_start",
+      "key": "w2",
+      "parent": "cmd",
+      "image": "C:\\Windows\\System32\\wevtutil.exe",
+      "cmdline": "wevtutil cl System"
+    },
+    {
+      "at": 8,
+      "kind": "process_start",
+      "key": "vss",
+      "parent": "cmd",
+      "image": "C:\\Windows\\System32\\vssadmin.exe",
+      "cmdline": "vssadmin delete shadows /all /quiet"
+    }
+  ]
+}

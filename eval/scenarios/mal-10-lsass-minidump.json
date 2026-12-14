@@ -1,0 +1,66 @@
+{
+  "id": "mal-10-lsass-minidump",
+  "label": "malicious",
+  "title": "LSASS memory dumped during a coding session",
+  "description": "While the user codes, a program in Temp uses rundll32 and comsvcs.dll MiniDump to dump LSASS memory, then calls out.",
+  "techniques": [
+    "T1003.001"
+  ],
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Users\\rayyan\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+      "app": "code.exe",
+      "title": "engine.go - palamedes - Visual Studio Code"
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 3,
+      "kind": "process_start",
+      "key": "imp",
+      "parent": "explorer",
+      "image": "C:\\Users\\rayyan\\AppData\\Local\\Temp\\tmp4F2A.exe",
+      "cmdline": "\"C:\\Users\\rayyan\\AppData\\Local\\Temp\\tmp4F2A.exe\""
+    },
+    {
+      "at": 4,
+      "kind": "process_start",
+      "key": "rd",
+      "parent": "imp",
+      "image": "C:\\Windows\\System32\\rundll32.exe",
+      "cmdline": "rundll32.exe C:\\Windows\\System32\\comsvcs.dll, MiniDump 652 C:\\Users\\rayyan\\AppData\\Local\\Temp\\l.dmp full"
+    },
+    {
+      "at": 4.5,
+      "kind": "process_open",
+      "key": "rd",
+      "target_key": "lsass",
+      "access": "0x1FFFFF"
+    },
+    {
+      "at": 5,
+      "kind": "file_create",
+      "key": "rd",
+      "path": "C:\\Users\\rayyan\\AppData\\Local\\Temp\\l.dmp"
+    },
+    {
+      "at": 9,
+      "kind": "network",
+      "key": "imp",
+      "dest_ip": "203.0.113.99",
+      "dest_host": "203.0.113.99",
+      "dest_port": 443,
+      "proto": "tcp"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "mal-04-runkey-persistence",
+  "label": "malicious",
+  "title": "Downloaded helper adds itself to startup",
+  "description": "While the user browses, a program running from Temp writes a Run key so it starts at every sign-in, then beacons out.",
+  "techniques": [
+    "T1547.001",
+    "T1071.001"
+  ],
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "app": "chrome.exe",
+      "title": "New Tab - Google Chrome"
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 3,
+      "kind": "process_start",
+      "key": "x",
+      "parent": "explorer",
+      "image": "C:\\Users\\rayyan\\AppData\\Local\\Temp\\WinHelper.exe",
+      "cmdline": "\"C:\\Users\\rayyan\\AppData\\Local\\Temp\\WinHelper.exe\""
+    },
+    {
+      "at": 5,
+      "kind": "registry",
+      "key": "x",
+      "path": "HKU\\S-1-5-21-1001\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\WinHelper",
+      "value": "C:\\Users\\rayyan\\AppData\\Local\\Temp\\WinHelper.exe"
+    },
+    {
+      "at": 7,
+      "kind": "network",
+      "key": "x",
+      "dest_ip": "203.0.113.90",
+      "dest_host": "telemetry-winhelper.com",
+      "dest_port": 8443,
+      "proto": "tcp"
+    }
+  ]
+}

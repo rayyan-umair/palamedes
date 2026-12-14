@@ -1,0 +1,82 @@
+{
+  "id": "ben-02-study-session",
+  "label": "benign",
+  "title": "Studying: course pages and a lecture PDF",
+  "description": "The user follows a NetAcad module, downloads the lecture slides and opens them in the PDF reader.",
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "app": "chrome.exe",
+      "title": "Cisco NetAcad course - Google Chrome"
+    },
+    {
+      "at": 0,
+      "kind": "process_start",
+      "key": "chrome",
+      "parent": "explorer",
+      "image": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "cmdline": "\"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\""
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 21,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 31,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 2,
+      "kind": "network",
+      "key": "chrome",
+      "dest_ip": "198.51.100.20",
+      "dest_host": "www.netacad.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 12,
+      "kind": "file_create",
+      "key": "chrome",
+      "path": "C:\\Users\\rayyan\\Downloads\\Module 7 - Ethernet Switching.pdf"
+    },
+    {
+      "at": 15,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\Adobe\\Acrobat DC\\Acrobat\\AcroRd32.exe",
+      "app": "acrord32.exe",
+      "title": "Module 7 - Ethernet Switching.pdf - Adobe Acrobat Reader"
+    },
+    {
+      "at": 15,
+      "kind": "process_start",
+      "key": "acro",
+      "parent": "explorer",
+      "image": "C:\\Program Files\\Adobe\\Acrobat DC\\Acrobat\\AcroRd32.exe",
+      "cmdline": "\"C:\\Program Files\\Adobe\\Acrobat DC\\Acrobat\\AcroRd32.exe\""
+    },
+    {
+      "at": 17,
+      "kind": "network",
+      "key": "acro",
+      "dest_ip": "198.51.100.21",
+      "dest_host": "acroipm2.adobe.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    }
+  ]
+}

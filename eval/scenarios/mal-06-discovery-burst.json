@@ -1,0 +1,96 @@
+{
+  "id": "mal-06-discovery-burst",
+  "label": "malicious",
+  "title": "Implant surveys the machine during a study session",
+  "description": "While the user studies, a fake updater starts cmd.exe and runs five discovery tools in quick succession, then calls home.",
+  "techniques": [
+    "T1033",
+    "T1016",
+    "T1082",
+    "T1087.001"
+  ],
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "app": "chrome.exe",
+      "title": "Cisco NetAcad course - Google Chrome"
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 4,
+      "kind": "process_start",
+      "key": "imp",
+      "parent": "explorer",
+      "image": "C:\\Users\\rayyan\\AppData\\Roaming\\OneDriveStandaloneUpdater.exe",
+      "cmdline": "\"C:\\Users\\rayyan\\AppData\\Roaming\\OneDriveStandaloneUpdater.exe\""
+    },
+    {
+      "at": 5,
+      "kind": "process_start",
+      "key": "cmd",
+      "parent": "imp",
+      "image": "C:\\Windows\\System32\\cmd.exe",
+      "cmdline": "cmd.exe /c whoami & ipconfig /all & systeminfo & net user & nltest /domain_trusts"
+    },
+    {
+      "at": 5.5,
+      "kind": "process_start",
+      "key": "w",
+      "parent": "cmd",
+      "image": "C:\\Windows\\System32\\whoami.exe",
+      "cmdline": "whoami"
+    },
+    {
+      "at": 6,
+      "kind": "process_start",
+      "key": "i",
+      "parent": "cmd",
+      "image": "C:\\Windows\\System32\\ipconfig.exe",
+      "cmdline": "ipconfig /all"
+    },
+    {
+      "at": 7,
+      "kind": "process_start",
+      "key": "s",
+      "parent": "cmd",
+      "image": "C:\\Windows\\System32\\systeminfo.exe",
+      "cmdline": "systeminfo"
+    },
+    {
+      "at": 8,
+      "kind": "process_start",
+      "key": "n",
+      "parent": "cmd",
+      "image": "C:\\Windows\\System32\\net.exe",
+      "cmdline": "net user"
+    },
+    {
+      "at": 9,
+      "kind": "process_start",
+      "key": "t",
+      "parent": "cmd",
+      "image": "C:\\Windows\\System32\\nltest.exe",
+      "cmdline": "nltest /domain_trusts"
+    },
+    {
+      "at": 11,
+      "kind": "network",
+      "key": "imp",
+      "dest_ip": "203.0.113.21",
+      "dest_host": "203.0.113.21",
+      "dest_port": 443,
+      "proto": "tcp"
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "id": "ben-07-download-and-install",
+  "label": "benign",
+  "title": "Downloading and installing Git",
+  "description": "The user downloads the Git installer in the browser and runs it.",
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "app": "chrome.exe",
+      "title": "Git - Downloads - Google Chrome"
+    },
+    {
+      "at": 0,
+      "kind": "process_start",
+      "key": "chrome",
+      "parent": "explorer",
+      "image": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "cmdline": "\"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\""
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 21,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 31,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 2,
+      "kind": "network",
+      "key": "chrome",
+      "dest_ip": "198.51.100.60",
+      "dest_host": "git-scm.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 6,
+      "kind": "file_create",
+      "key": "chrome",
+      "path": "C:\\Users\\rayyan\\Downloads\\Git-2.47.1-64-bit.exe"
+    },
+    {
+      "at": 10,
+      "kind": "foreground",
+      "image": "C:\\Users\\rayyan\\Downloads\\Git-2.47.1-64-bit.exe",
+      "app": "git-2.47.1-64-bit.exe",
+      "title": "Git 2.47.1 Setup"
+    },
+    {
+      "at": 10,
+      "kind": "process_start",
+      "key": "setup",
+      "parent": "explorer",
+      "image": "C:\\Users\\rayyan\\Downloads\\Git-2.47.1-64-bit.exe",
+      "cmdline": "\"C:\\Users\\rayyan\\Downloads\\Git-2.47.1-64-bit.exe\""
+    },
+    {
+      "at": 16,
+      "kind": "file_create",
+      "key": "setup",
+      "path": "C:\\Program Files\\Git\\cmd\\git.exe"
+    },
+    {
+      "at": 18,
+      "kind": "registry",
+      "key": "setup",
+      "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Git_is1\\DisplayName",
+      "value": "Git"
+    },
+    {
+      "at": 24,
+      "kind": "process_start",
+      "key": "git",
+      "parent": "setup",
+      "image": "C:\\Program Files\\Git\\cmd\\git.exe",
+      "cmdline": "git --version"
+    }
+  ]
+}

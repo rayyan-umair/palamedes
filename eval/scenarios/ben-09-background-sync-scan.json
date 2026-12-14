@@ -1,0 +1,41 @@
+{
+  "id": "ben-09-background-sync-scan",
+  "label": "benign",
+  "title": "OneDrive sync and a Defender scan while away",
+  "description": "With nobody at the keyboard, OneDrive syncs and Microsoft Defender runs a scheduled scan, which reads LSASS as it always does.",
+  "steps": [
+    {
+      "at": 5,
+      "kind": "network",
+      "key": "onedrive",
+      "dest_ip": "198.51.100.80",
+      "dest_host": "onedrive.live.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 12,
+      "kind": "process_open",
+      "key": "msmpeng",
+      "target_key": "lsass",
+      "access": "0x1000"
+    },
+    {
+      "at": 20,
+      "kind": "process_start",
+      "key": "mp",
+      "parent": "msmpeng",
+      "image": "C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18.25010.11-0\\MpCmdRun.exe",
+      "cmdline": "MpCmdRun.exe -SignatureUpdate"
+    },
+    {
+      "at": 22,
+      "kind": "network",
+      "key": "mp",
+      "dest_ip": "198.51.100.81",
+      "dest_host": "definitionupdates.microsoft.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    }
+  ]
+}

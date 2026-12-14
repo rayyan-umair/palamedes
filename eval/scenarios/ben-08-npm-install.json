@@ -1,0 +1,91 @@
+{
+  "id": "ben-08-npm-install",
+  "label": "benign",
+  "title": "npm install with a native build",
+  "description": "In a terminal the user runs npm install; npm downloads packages and runs a native build step through cmd.exe.",
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\WindowsTerminal.exe",
+      "app": "windowsterminal.exe",
+      "title": "Windows PowerShell"
+    },
+    {
+      "at": 0,
+      "kind": "process_start",
+      "key": "wt",
+      "parent": "explorer",
+      "image": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\WindowsTerminal.exe",
+      "cmdline": "\"C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal\\WindowsTerminal.exe\""
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 21,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 31,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 1,
+      "kind": "process_start",
+      "key": "ps",
+      "parent": "wt",
+      "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "cmdline": "powershell.exe -NoLogo"
+    },
+    {
+      "at": 3,
+      "kind": "process_start",
+      "key": "node",
+      "parent": "ps",
+      "image": "C:\\Program Files\\nodejs\\node.exe",
+      "cmdline": "\"C:\\Program Files\\nodejs\\node.exe\" \"C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js\" install"
+    },
+    {
+      "at": 4,
+      "kind": "network",
+      "key": "node",
+      "dest_ip": "198.51.100.70",
+      "dest_host": "registry.npmjs.org",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 6,
+      "kind": "network",
+      "key": "node",
+      "dest_ip": "198.51.100.71",
+      "dest_host": "registry.npmjs.org",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 10,
+      "kind": "process_start",
+      "key": "gyp",
+      "parent": "node",
+      "image": "C:\\Windows\\System32\\cmd.exe",
+      "cmdline": "cmd.exe /d /s /c \"node-gyp rebuild\""
+    },
+    {
+      "at": 20,
+      "kind": "file_create",
+      "key": "gyp",
+      "path": "C:\\Users\\rayyan\\source\\site\\node_modules\\bcrypt\\build\\Release\\bcrypt_lib.node"
+    }
+  ]
+}

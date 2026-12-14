@@ -1,0 +1,109 @@
+<!doctype html>
+<!--
+  ─────────────────────────────────────────────────────────────────────────────
+   Palamedes (codename OSIA) · Intent-Behaviour Divergence for the endpoint
+
+   File:         internal/web/ui/index.html
+   Description:  The console shell: masthead (product, search, operating
+                 mode), rail navigation (Monitor, Respond, Analyze, Govern),
+                 the page app.js renders into, and the status bar. No inline
+                 script or style, so the strict Content Security Policy holds.
+   Author:       Rayyan Umair
+   Copyright:    © 2026 Rayyan Umair. All rights reserved.
+  ─────────────────────────────────────────────────────────────────────────────
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Palamedes</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/plex-sans-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/plex-sans-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="mast-brand" href="#/overview" aria-label="Palamedes, overview">
+      <img src="/logo.svg" alt="" width="24" height="24">
+      <span class="brand-text"><span class="product">Palamedes</span> <span class="product-sub">Endpoint Intent Monitor</span></span>
+    </a>
+    <button class="mast-search" id="search-btn" type="button" aria-label="Search and commands">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+      <span>Search findings, events and commands</span><kbd>Ctrl K</kbd>
+    </button>
+    <div class="mast-right">
+      <span class="env-tag" id="env-tag" hidden>DEMO</span>
+      <span class="mast-label">Mode</span>
+      <div class="mode" id="mode" role="radiogroup" aria-label="Operating mode">
+        <button type="button" role="radio" data-mode="observe" title="Record only (1)">Observe</button>
+        <button type="button" role="radio" data-mode="assist" title="Explain and propose (2)">Assist</button>
+        <button type="button" role="radio" data-mode="execute" title="Act within the permission tiers (3)">Execute</button>
+      </div>
+      <button class="mast-btn" id="scenario-btn" type="button" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg><span>Run scenario</span>
+      </button>
+      <button class="mast-btn" id="help-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.3M12 16.6v.1"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <aside class="rail" aria-label="Navigation">
+    <nav id="nav">
+      <div class="rail-group">
+        <div class="rail-label">Monitor</div>
+        <a href="#/overview" data-view="overview"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg><span class="label">Overview</span></a>
+        <a href="#/activity" data-view="activity"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg><span class="label">Activity</span></a>
+      </div>
+      <div class="rail-group">
+        <div class="rail-label">Respond</div>
+        <a href="#/findings" data-view="findings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6.5v5c0 4.6 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.9 7.5-9.5v-5z"/><path d="M12 8.5v4.5M12 15.8v.1"/></svg><span class="label">Findings</span><b class="count" id="count-findings" hidden></b></a>
+        <a href="#/questions" data-view="questions"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-9l-5 4v-4H4z"/></svg><span class="label">Questions</span><b class="count" id="count-questions" hidden></b></a>
+        <a href="#/actions" data-view="actions"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 9.5 17 19 7.5"/></svg><span class="label">Response actions</span><b class="count" id="count-actions" hidden></b></a>
+      </div>
+      <div class="rail-group">
+        <div class="rail-label">Analyze</div>
+        <a href="#/coverage" data-view="coverage" data-more><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM10 4h4v11h-4zM16 4h4v7h-4z"/></svg><span class="label">ATT&amp;CK coverage</span></a>
+        <a href="#/trends" data-view="trends" data-more><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M5 15l4-4 4 3 6-7"/></svg><span class="label">Trends</span></a>
+        <a href="#/baseline" data-view="baseline" data-more><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><span class="label">Baseline</span></a>
+      </div>
+      <div class="rail-group">
+        <div class="rail-label">Govern</div>
+        <a href="#/evidence" data-view="evidence" data-more><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7H7.5a4.5 4.5 0 0 0 0 9H10m4-9h2.5a4.5 4.5 0 0 1 0 9H14M8.5 11.5h7"/></svg><span class="label">Evidence</span></a>
+        <a href="#/policy" data-view="policy" data-more><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg><span class="label">Policy</span></a>
+        <a href="#/health" data-view="health" data-more><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-4 4 8 2-4h6"/></svg><span class="label">System health</span></a>
+        <a href="#/privacy" data-view="privacy" data-more><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="1.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span class="label">Privacy</span></a>
+        <a href="#/more" class="phone-only" id="more-btn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span class="label">More</span></a>
+      </div>
+    </nav>
+    <div class="rail-foot">
+      <button class="rail-toggle" id="rail-toggle" type="button" title="Collapse navigation">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span>Collapse</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="content">
+    <div class="banner" id="banner" hidden></div>
+    <div class="page-head">
+      <div>
+        <div class="crumbs" id="crumbs"></div>
+        <h1 class="page-title" id="view-title">Overview</h1>
+        <p class="page-desc" id="view-sub"></p>
+      </div>
+      <div class="page-actions" id="page-actions"></div>
+    </div>
+    <main id="view" tabindex="-1"></main>
+  </div>
+
+  <footer class="statusbar" id="statusbar" aria-label="Status"></footer>
+
+  <div class="modal-host" id="modal-host"></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="tip" id="tip" role="tooltip"></div>
+</body>
+</html>

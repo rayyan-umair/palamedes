@@ -1,0 +1,99 @@
+<!--
+  ─────────────────────────────────────────────────────────────────────────────
+   Palamedes (codename OSIA) · Intent-Behaviour Divergence for the endpoint
+
+   File:         configs/sysmon-palamedes.xml
+   Description:  Sysmon configuration for Palamedes. It records exactly the
+                 event IDs the collector normalizes (1, 3, 5, 10, 11, 12, 13,
+                 22) and filters at the sensor to keep overhead low: all
+                 process starts and exits, outbound connections, LSASS access
+                 only, file creation only in the places malware stages files,
+                 registry writes only to persistence and defence keys.
+                 Apply with:  sysmon -c configs\sysmon-palamedes.xml
+   Author:       Rayyan Umair
+   Copyright:    © 2026 Rayyan Umair. All rights reserved.
+  ─────────────────────────────────────────────────────────────────────────────
+-->
+<Sysmon schemaversion="4.90">
+  <HashAlgorithms>SHA256</HashAlgorithms>
+  <CheckRevocation/>
+  <EventFiltering>
+
+    <!-- Event 1: every process start. The process tree is the backbone of
+         the Context Graph, so nothing is excluded here. -->
+    <RuleGroup name="process-create" groupRelation="or">
+      <ProcessCreate onmatch="exclude"/>
+    </RuleGroup>
+
+    <!-- Event 5: every process exit, so the graph knows what still runs. -->
+    <RuleGroup name="process-terminate" groupRelation="or">
+      <ProcessTerminate onmatch="exclude"/>
+    </RuleGroup>
+
+    <!-- Event 3: outbound connections, minus loopback chatter. -->
+    <RuleGroup name="network" groupRelation="or">
+      <NetworkConnect onmatch="exclude">
+        <DestinationIp condition="is">127.0.0.1</DestinationIp>
+        <DestinationIp condition="is">::1</DestinationIp>
+      </NetworkConnect>
+    </RuleGroup>
+
+    <!-- Event 10: only handles opened on LSASS (credential theft). -->
+    <RuleGroup name="process-access" groupRelation="or">
+      <ProcessAccess onmatch="include">
+        <TargetImage condition="end with">\lsass.exe</TargetImage>
+      </ProcessAccess>
+    </RuleGroup>
+
+    <!-- Event 11: file creation where payloads are staged, and runnable types. -->
+    <RuleGroup name="file-create" groupRelation="or">
+      <FileCreate onmatch="include">
+        <TargetFilename condition="contains">\AppData\Local\Temp\</TargetFilename>
+        <TargetFilename condition="contains">\Downloads\</TargetFilename>
+        <TargetFilename condition="contains">\Start Menu\Programs\Startup\</TargetFilename>
+        <TargetFilename condition="contains">\AppData\Roaming\</TargetFilename>
+        <TargetFilename condition="end with">.ps1</TargetFilename>
+        <TargetFilename condition="end with">.hta</TargetFilename>
+        <TargetFilename condition="end with">.vbs</TargetFilename>
+        <TargetFilename condition="end with">.dmp</TargetFilename>
+      </FileCreate>
+    </RuleGroup>
+
+    <!-- Events 12 and 13: registry writes to persistence and defence keys. -->
+    <RuleGroup name="registry" groupRelation="or">
+      <RegistryEvent onmatch="include">
+        <TargetObject condition="contains">\CurrentVersion\Run</TargetObject>
+        <TargetObject condition="contains">\CurrentControlSet\Services\</TargetObject>
+        <TargetObject condition="contains">\Windows Defender\</TargetObject>
+        <TargetObject condition="contains">\Winlogon\</TargetObject>
+        <TargetObject condition="contains">\Image File Execution Options\</TargetObject>
+      </RegistryEvent>
+    </RuleGroup>
+
+    <!-- Event 22: DNS queries, minus the busiest Microsoft endpoints. -->
+    <RuleGroup name="dns" groupRelation="or">
+      <DnsQuery onmatch="exclude">
+        <QueryName condition="end with">.windowsupdate.com</QueryName>
+        <QueryName condition="end with">.delivery.mp.microsoft.com</QueryName>
+      </DnsQuery>
+    </RuleGroup>
+
+    <!-- Everything else Sysmon can record is off (an empty include matches
+         nothing): Palamedes does not read it, so it is not collected. -->
+    <RuleGroup name="off-FileCreateTime" groupRelation="or"><FileCreateTime onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-DriverLoad" groupRelation="or"><DriverLoad onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-ImageLoad" groupRelation="or"><ImageLoad onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-CreateRemoteThread" groupRelation="or"><CreateRemoteThread onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-RawAccessRead" groupRelation="or"><RawAccessRead onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-FileCreateStreamHash" groupRelation="or"><FileCreateStreamHash onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-PipeEvent" groupRelation="or"><PipeEvent onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-WmiEvent" groupRelation="or"><WmiEvent onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-FileDelete" groupRelation="or"><FileDelete onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-ClipboardChange" groupRelation="or"><ClipboardChange onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-ProcessTampering" groupRelation="or"><ProcessTampering onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-FileDeleteDetected" groupRelation="or"><FileDeleteDetected onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-FileBlockExecutable" groupRelation="or"><FileBlockExecutable onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-FileBlockShredding" groupRelation="or"><FileBlockShredding onmatch="include"/></RuleGroup>
+    <RuleGroup name="off-FileExecutableDetected" groupRelation="or"><FileExecutableDetected onmatch="include"/></RuleGroup>
+  </EventFiltering>
+</Sysmon>

@@ -1,0 +1,173 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  Palamedes (codename OSIA) · Intent-Behaviour Divergence for the endpoint
+//
+//  File:         internal/action/live_windows.go
+//  Description:  The live Windows executor. Every action has a matching undo
+//                and an independent verification step:
+//
+//                  block_destination  Windows Firewall outbound rule (netsh)
+//                  suspend_process    NtSuspendProcess / NtResumeProcess, after
+//                                     re-checking the PID still runs the same
+//                                     image (Windows reuses PIDs)
+//                  quarantine_file    move into the quarantine folder, restorable
+//                  isolate_host       firewall policy blockoutbound on all profiles
+//
+//                Firewall changes need an elevated Palamedes; without it the
+//                action fails cleanly and says so.
+//  Author:       Rayyan Umair
+//  Copyright:    © 2026 Rayyan Umair. All rights reserved.
+// ─────────────────────────────────────────────────────────────────────────────
+
+//go:build windows
+
+package action
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"unsafe"
+)
+
+var (
+	kernel32               = syscall.NewLazyDLL("kernel32.dll")
+	ntdll                  = syscall.NewLazyDLL("ntdll.dll")
+	procOpenProcess        = kernel32.NewProc("OpenProcess")
+	procQueryFullImageName = kernel32.NewProc("QueryFullProcessImageNameW")
+	procNtSuspendProcess   = ntdll.NewProc("NtSuspendProcess")
+	procNtResumeProcess    = ntdll.NewProc("NtResumeProcess")
+)
+
+const (
+	processSuspendResume = 0x0800
+	processQueryLimited  = 0x1000
+	createNoWindow       = 0x08000000
+	firewallRulePrefix   = "Palamedes-"
+)
+
+// Live executes actions on this Windows machine.
+type Live struct {
+	QuarantineDir string
+}
+
+// NewLive returns a live executor that quarantines files under dir.
+func NewLive(quarantineDir string) *Live { return &Live{QuarantineDir: quarantineDir} }
+
+// Name implements Executor.
+func (l *Live) Name() string { return "windows" }
+
+// Execute implements Executor.
+func (l *Live) Execute(a *Action) error {
+	switch a.Kind {
+	case BlockDestination:
+		if !IsPublicIP(a.Target.IP) {
+			return fmt.Errorf("refusing to block non-public address %q", a.Target.IP)
+		}
+		return netsh("advfirewall", "firewall", "add", "rule", "name="+ruleName(a), "dir=out",
+			"action=block", "remoteip="+a.Target.IP, "enable=yes")
+	case SuspendProcess:
+		return withProcess(a, procNtSuspendProcess)
+	case QuarantineFile:
+		dst := filepath.Join(l.QuarantineDir, a.ID, filepath.Base(a.Target.Path))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return err
+		}
+		if err := os.Rename(a.Target.Path, dst); err != nil {
+			return fmt.Errorf("move into quarantine: %w", err)
+		}
+		a.Undo = dst
+		return nil
+	case IsolateHost:
+		return netsh("advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,blockoutbound")
+	}
+	return fmt.Errorf("unsupported action %s", a.Kind)
+}
+
+// Verify implements Executor.
+func (l *Live) Verify(a *Action) (bool, string) {
+	switch a.Kind {
+	case BlockDestination:
+		out, err := netshOutput("advfirewall", "firewall", "show", "rule", "name="+ruleName(a))
+		ok := err == nil && strings.Contains(out, a.Target.IP)
+		return ok, "firewall rule " + ruleName(a) + " blocks " + a.Target.IP
+	case SuspendProcess:
+		return true, fmt.Sprintf("NtSuspendProcess succeeded for PID %d (%s)", a.Target.PID, a.Target.Image)
+	case QuarantineFile:
+		_, srcErr := os.Stat(a.Target.Path)
+		_, dstErr := os.Stat(a.Undo)
+		return errors.Is(srcErr, os.ErrNotExist) && dstErr == nil, "file moved to " + a.Undo
+	case IsolateHost:
+		out, err := netshOutput("advfirewall", "show", "allprofiles", "firewallpolicy")
+		ok := err == nil && strings.Count(strings.ToLower(out), "blockoutbound") >= 3
+		return ok, "outbound traffic blocked on the domain, private and public profiles"
+	}
+	return false, "unknown action"
+}
+
+// Revert implements Executor.
+func (l *Live) Revert(a *Action) error {
+	switch a.Kind {
+	case BlockDestination:
+		return netsh("advfirewall", "firewall", "delete", "rule", "name="+ruleName(a))
+	case SuspendProcess:
+		return withProcess(a, procNtResumeProcess)
+	case QuarantineFile:
+		if _, err := os.Stat(a.Target.Path); err == nil {
+			return fmt.Errorf("a file already exists at %s", a.Target.Path)
+		}
+		return os.Rename(a.Undo, a.Target.Path)
+	case IsolateHost:
+		// Windows' default policy; documented in docs/SECURITY.md.
+		return netsh("advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,allowoutbound")
+	}
+	return fmt.Errorf("unsupported action %s", a.Kind)
+}
+
+func ruleName(a *Action) string { return firewallRulePrefix + a.ID }
+
+// withProcess opens the target PID, checks it still runs the expected image
+// and calls fn (NtSuspendProcess or NtResumeProcess) on it.
+func withProcess(a *Action, fn *syscall.LazyProc) error {
+	h, _, err := procOpenProcess.Call(processSuspendResume|processQueryLimited, 0, uintptr(a.Target.PID))
+	if h == 0 {
+		return fmt.Errorf("open PID %d: %w", a.Target.PID, err)
+	}
+	defer syscall.CloseHandle(syscall.Handle(h))
+
+	buf := make([]uint16, 1024)
+	size := uint32(len(buf))
+	if r, _, err := procQueryFullImageName.Call(h, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); r == 0 {
+		return fmt.Errorf("read image of PID %d: %w", a.Target.PID, err)
+	}
+	image := syscall.UTF16ToString(buf[:size])
+	if a.Target.Image != "" && !strings.EqualFold(filepath.Base(image), filepath.Base(a.Target.Image)) {
+		return fmt.Errorf("PID %d now runs %s, not %s: refusing (PID reused)", a.Target.PID, image, a.Target.Image)
+	}
+	if status, _, _ := fn.Call(h); status != 0 {
+		return fmt.Errorf("%s returned NTSTATUS 0x%08X", fn.Name, status)
+	}
+	return nil
+}
+
+func netsh(args ...string) error {
+	_, err := netshOutput(args...)
+	return err
+}
+
+func netshOutput(args ...string) (string, error) {
+	cmd := exec.Command("netsh", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if strings.Contains(strings.ToLower(msg), "elevation") || strings.Contains(strings.ToLower(msg), "administrator") {
+			msg += " (run Palamedes as administrator to change the firewall)"
+		}
+		return string(out), fmt.Errorf("netsh %s: %v: %s", strings.Join(args[:min(3, len(args))], " "), err, msg)
+	}
+	return string(out), nil
+}

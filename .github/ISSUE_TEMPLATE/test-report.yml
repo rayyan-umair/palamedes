@@ -1,0 +1,54 @@
+# Palamedes · .github/ISSUE_TEMPLATE/test-report.yml
+# The result of one or more tests from docs/TESTING.md. Author: Rayyan Umair. © 2026 Rayyan Umair. All rights reserved.
+name: Test report
+description: Record the result of tests from docs/TESTING.md on a test machine.
+title: "Test: <IDs>, <pass or fail>"
+labels: ["test-report"]
+body:
+  - type: input
+    id: tests
+    attributes:
+      label: Test IDs
+      description: From docs/TESTING.md, for example L1, L2, F1.
+      placeholder: L1, L2, F1
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options: ["All passed", "Some failed", "Blocked (could not run)"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Palamedes version
+      description: Output of .\bin\palamedes.exe version
+      placeholder: Palamedes 0.4.0-m1 (a1b2c3d)
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows edition and build
+      description: From winver, for example Windows 11 Enterprise Evaluation 25H2, build 26200.7462
+    validations:
+      required: true
+  - type: dropdown
+    id: machine
+    attributes:
+      label: Machine
+      options: ["VMware Workstation VM", "Other VM", "Physical PC"]
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened
+      description: For each failed test, what you expected and what you saw (finding, score, severity, screenshots).
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: For failures, attach the zip from .\scripts\collect-diagnostics.ps1. Read its README.txt first.

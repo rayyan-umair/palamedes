@@ -1,0 +1,65 @@
+<!doctype html>
+<!--
+  ─────────────────────────────────────────────────────────────────────────────
+   Palamedes (codename OSIA) · Intent-Behaviour Divergence for the endpoint
+
+   File:         internal/web/ui/setup.html
+   Description:  The setup wizard's shell: a masthead, the step list, the
+                 page setup.js renders each step into, and the footer with
+                 Back and Continue. Shares the console's design system
+                 (app.css) and adds its own layout (setup.css). No inline
+                 script or style, so the strict Content Security Policy holds.
+   Author:       Rayyan Umair
+   Copyright:    © 2026 Rayyan Umair. All rights reserved.
+  ─────────────────────────────────────────────────────────────────────────────
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Set up Palamedes</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/plex-sans-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/plex-sans-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/setup.css">
+  <script type="module" src="/setup.js"></script>
+</head>
+<body class="setup">
+  <header class="su-top">
+    <div class="su-brand">
+      <img src="/logo.svg" alt="" width="24" height="24">
+      <span class="product">Palamedes</span>
+      <span class="su-divider" aria-hidden="true"></span>
+      <span class="su-brand-sub">Setup</span>
+    </div>
+    <div class="su-top-right">
+      <span class="env-tag" id="sim-tag" hidden title="This is not Windows: system changes are simulated; settings are saved for real">SIMULATED</span>
+      <span class="su-meta" id="su-meta"></span>
+    </div>
+  </header>
+
+  <div class="su-shell">
+    <nav class="su-steps" aria-label="Setup steps">
+      <ol id="su-steps"></ol>
+      <div class="su-steps-foot" id="su-who"></div>
+    </nav>
+    <main class="su-main">
+      <div class="su-progress" aria-hidden="true"><i id="su-bar"></i></div>
+      <section class="su-page" id="su-page" tabindex="-1" aria-live="polite"></section>
+      <footer class="su-foot" id="su-foot">
+        <button class="btn" type="button" id="su-back">Back</button>
+        <span class="su-count" id="su-count"></span>
+        <span class="spacer"></span>
+        <span class="su-hint" id="su-hint"></span>
+        <button class="btn primary" type="button" id="su-next">Continue</button>
+      </footer>
+    </main>
+  </div>
+
+  <div class="modal-host" id="modal-host"></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>

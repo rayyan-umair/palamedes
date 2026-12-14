@@ -1,0 +1,33 @@
+# Palamedes · .github/ISSUE_TEMPLATE/bug-report.yml
+# A defect outside a planned test. Author: Rayyan Umair. © 2026 Rayyan Umair. All rights reserved.
+name: Bug report
+description: Something is wrong or broken.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. .\bin\palamedes.exe run --mode assist
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Palamedes version and Windows build
+      placeholder: Palamedes 0.4.0-m1 (a1b2c3d) on Windows 11 25H2 build 26200.7462
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Attach the zip from .\scripts\collect-diagnostics.ps1 (read its README.txt first). Never paste a sign-in link; it contains a token.

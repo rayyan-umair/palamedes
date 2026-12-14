@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <!-- Palamedes mark. Two lines leave one point: the straight one is intent,
+       the one that bends away is behaviour. The gap is what Palamedes measures. -->
+  <rect width="32" height="32" rx="6" fill="#0f5bd8"/>
+  <path d="M8 23 L24 9" stroke="#fff" stroke-width="2.4" stroke-linecap="square"/>
+  <path d="M8 23 C 14 19, 18 19.5, 24 19" stroke="#fff" stroke-opacity=".62" stroke-width="2.4" stroke-linecap="square"/>
+  <rect x="5.8" y="20.8" width="4.4" height="4.4" fill="#fff"/>
+</svg>

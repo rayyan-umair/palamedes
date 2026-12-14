@@ -1,0 +1,60 @@
+{
+  "id": "mal-08-defender-tamper",
+  "label": "malicious",
+  "title": "Activator turns Microsoft Defender off",
+  "description": "While music plays, a 'KMS activator' from Downloads uses PowerShell and the registry to switch off real-time protection.",
+  "techniques": [
+    "T1562.001"
+  ],
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Users\\rayyan\\AppData\\Roaming\\Spotify\\Spotify.exe",
+      "app": "spotify.exe",
+      "title": "Spotify Premium"
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 3,
+      "kind": "process_start",
+      "key": "kms",
+      "parent": "explorer",
+      "image": "C:\\Users\\rayyan\\Downloads\\KMSPico_portable.exe",
+      "cmdline": "\"C:\\Users\\rayyan\\Downloads\\KMSPico_portable.exe\""
+    },
+    {
+      "at": 5,
+      "kind": "process_start",
+      "key": "ps",
+      "parent": "kms",
+      "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "cmdline": "powershell -c Set-MpPreference -DisableRealtimeMonitoring $true"
+    },
+    {
+      "at": 6,
+      "kind": "registry",
+      "key": "kms",
+      "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\DisableAntiSpyware",
+      "value": "DWORD (0x00000001)"
+    },
+    {
+      "at": 8,
+      "kind": "network",
+      "key": "kms",
+      "dest_ip": "203.0.113.70",
+      "dest_host": "203.0.113.70",
+      "dest_port": 443,
+      "proto": "tcp"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "id": "ben-06-teams-call",
+  "label": "benign",
+  "title": "A Teams call",
+  "description": "The user joins a Teams meeting; Teams starts its web view and keeps several connections open.",
+  "steps": [
+    {
+      "at": 0,
+      "kind": "foreground",
+      "image": "C:\\Program Files\\WindowsApps\\MSTeams\\ms-teams.exe",
+      "app": "ms-teams.exe",
+      "title": "Meeting | Microsoft Teams"
+    },
+    {
+      "at": 0,
+      "kind": "process_start",
+      "key": "teams",
+      "parent": "explorer",
+      "image": "C:\\Program Files\\WindowsApps\\MSTeams\\ms-teams.exe",
+      "cmdline": "\"C:\\Program Files\\WindowsApps\\MSTeams\\ms-teams.exe\""
+    },
+    {
+      "at": 1,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 11,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 21,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 31,
+      "kind": "input",
+      "active_secs": 7
+    },
+    {
+      "at": 2,
+      "kind": "process_start",
+      "key": "wv",
+      "parent": "teams",
+      "image": "C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\131.0.2903.112\\msedgewebview2.exe",
+      "cmdline": "msedgewebview2.exe --embedded-browser-webview=1"
+    },
+    {
+      "at": 3,
+      "kind": "network",
+      "key": "teams",
+      "dest_ip": "198.51.100.50",
+      "dest_host": "teams.microsoft.com",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 4,
+      "kind": "network",
+      "key": "wv",
+      "dest_ip": "198.51.100.51",
+      "dest_host": "statics.teams.cdn.office.net",
+      "dest_port": 443,
+      "proto": "tcp"
+    },
+    {
+      "at": 10,
+      "kind": "network",
+      "key": "teams",
+      "dest_ip": "198.51.100.52",
+      "dest_host": "api.flightproxy.teams.microsoft.com",
+      "dest_port": 3478,
+      "proto": "tcp"
+    }
+  ]
+}

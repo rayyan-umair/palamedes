@@ -1,0 +1,105 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Palamedes (codename OSIA) · Intent-Behaviour Divergence for the endpoint
+#
+#  File:         .github/workflows/ci.yml
+#  Description:  Checks every push to main and every pull request:
+#                  check    Linux: gofmt, go vet for Linux and Windows, tests
+#                           with the race detector, the scenario evaluation
+#                           (fails if any scenario is mishandled)
+#                  windows  a real Windows runner: tests, a parse check of
+#                           every PowerShell script, a build with
+#                           scripts\build.ps1, a smoke run, and the .exe kept
+#                           as a downloadable artifact for 14 days
+#                Both job names are the status checks the branch ruleset
+#                requires (docs/RELEASING.md).
+#  Author:       Rayyan Umair
+#  Copyright:    © 2026 Rayyan Umair. All rights reserved.
+# ─────────────────────────────────────────────────────────────────────────────
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files need gofmt -w:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet for Linux and Windows
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+      - name: Test with the race detector
+        run: go test -race -count=1 ./...
+      - name: Scenario evaluation
+        run: go run ./cmd/palamedes eval --out "$RUNNER_TEMP/eval"
+      - name: Evaluation summary
+        if: always()
+        run: cat "$RUNNER_TEMP/eval/RESULTS.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+  windows:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test -count=1 ./...
+      - name: Parse every PowerShell script
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem -Path scripts -Filter *.ps1) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+            foreach ($e in $errors) {
+              Write-Host "::error file=scripts/$($f.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"
+              $bad++
+            }
+            # Windows PowerShell 5.1 misreads non-ASCII text in files without a BOM.
+            if ([System.IO.File]::ReadAllBytes($f.FullName) | Where-Object { $_ -gt 127 }) {
+              Write-Host "::error file=scripts/$($f.Name)::contains non-ASCII characters"
+              $bad++
+            }
+          }
+          if ($bad) { exit 1 }
+      - name: Build with scripts\build.ps1
+        shell: pwsh
+        run: .\scripts\build.ps1 -SkipTests -Version "0.0.0-ci.${{ github.run_number }}"
+      - name: Smoke run
+        shell: pwsh
+        run: |
+          .\bin\palamedes.exe version
+          .\bin\palamedes.exe eval --out "$env:RUNNER_TEMP\eval"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: palamedes-windows-amd64-${{ github.sha }}
+          path: bin/palamedes.exe
+          retention-days: 14
