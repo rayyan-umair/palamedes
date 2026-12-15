@@ -41,8 +41,8 @@ jobs:
       id-token: write       # sign provenance
       attestations: write   # store provenance
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -73,7 +73,7 @@ jobs:
 
       - name: Sign build provenance
         if: github.event.repository.visibility == 'public'
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*.zip
 
