@@ -1,5 +1,7 @@
 # Palamedes · line endings and binary files (Author: Rayyan Umair. © 2026 Rayyan Umair. All rights reserved.)
-* text=auto
+# Text files are stored and checked out with LF everywhere, Windows included:
+# gofmt rejects CRLF, and CI checks formatting on a Windows runner too.
+* text=auto eol=lf
 # PowerShell scripts keep Windows line endings (Windows PowerShell 5.1)
 *.ps1 text eol=crlf
 # Shell scripts and workflows keep Unix line endings (they run on Linux runners)

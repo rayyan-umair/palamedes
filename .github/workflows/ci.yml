@@ -65,6 +65,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
+      # The runner's Git converts to CRLF by default; Go sources must stay LF.
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
