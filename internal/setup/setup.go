@@ -27,10 +27,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -285,6 +287,41 @@ func RunAdmin(ctx context.Context, sys System, user, out string) error {
 	}
 	_, err = f.Write(b)
 	return errors.Join(err, f.Close())
+}
+
+// sysmonRevision is the first update of Windows 11 24H2 (26100) and 25H2
+// (26200) that carries the built-in Sysmon: KB5077241, February 2026.
+const sysmonRevision = 7922
+
+// windowsCheck judges the Windows version: build 26200, revision 8037 is
+// "26200.8037". Revision 0 means it could not be read.
+func windowsCheck(build uint32, revision int) Check {
+	c := Check{ID: "windows", Title: "Windows 11", State: OK, Detail: fmt.Sprintf("Build %d", build)}
+	if revision > 0 {
+		c.Detail += fmt.Sprintf(".%d", revision)
+	}
+	switch {
+	case build < 22000:
+		c.State, c.Detail = Fail, c.Detail+" is not Windows 11"
+	case build < 26100:
+		c.State, c.Detail = Warn, c.Detail+". Built-in Sysmon needs 24H2 or later; run Windows Update"
+	case (build == 26100 || build == 26200) && revision > 0 && revision < sysmonRevision:
+		c.State, c.Detail = Warn, c.Detail+fmt.Sprintf(" is too old for built-in Sysmon, which needs %d.%d or later. Install every update in Windows Update and restart", build, sysmonRevision)
+	}
+	return c
+}
+
+// revision reads the update revision from "reg query … /v UBR" output
+// ("UBR    REG_DWORD    0x1f65"); 0 if it is not there.
+func revision(out string) int {
+	f := strings.Fields(out)
+	for i, w := range f {
+		if w == "REG_DWORD" && i+1 < len(f) {
+			n, _ := strconv.ParseInt(f[i+1], 0, 32)
+			return int(n)
+		}
+	}
+	return 0
 }
 
 // dataNames are the files and folders Palamedes keeps in its data folder.

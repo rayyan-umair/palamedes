@@ -87,6 +87,9 @@ Palamedes can now be set up without a terminal, and can work with a company's AI
 - Fixed: re-running setup could fail to restart Palamedes, because the old process had not quite exited.
 - Hardened: elevated steps no longer run a script from the Temp folder; trust in LSASS readers and other
   system programs depends on their folder, not their name.
+- Fixed after the first VM test: granting access to the Sysmon log failed when Windows had not started
+  the log yet; setup now waits, and asks for a restart only when one is needed. The Windows check looks
+  at the full build number, because early 24H2 and 25H2 builds have no built-in Sysmon.
 - Setup: works with both documented ways of installing Sysmon and checks that the service runs;
   recognises a standalone Sysmon by the state of the Windows feature; copes with existing group members;
   falls back to the Run key where the sign-in task is not allowed.

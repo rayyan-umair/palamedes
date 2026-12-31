@@ -89,8 +89,14 @@ try {
     Write-Host "  already in Event Log Readers"
 }
 # Group membership applies at the next sign-in; an entry on the log applies now.
-$log = Get-WinEvent -ListLog "Microsoft-Windows-Sysmon/Operational"
+# (Read directly: Get-WinEvent -ListLog fails until Windows has started the log.)
+$channel = "Microsoft-Windows-Sysmon/Operational"
 $ace = "(A;;0x1;;;$sid)"
+for ($i = 0; ; $i++) {
+    try { $log = New-Object System.Diagnostics.Eventing.Reader.EventLogConfiguration $channel; break }
+    catch { if ($i -ge 15) { throw } }
+    Start-Sleep -Seconds 1
+}
 $sd = $log.SecurityDescriptor
 if (-not $sd.Contains($ace)) {
     # Into the DACL, right after its header, never into an SACL after it.
@@ -101,6 +107,13 @@ if (-not $sd.Contains($ace)) {
 }
 
 Step "Checking the channel"
+$ErrorActionPreference = "Continue"
+for ($i = 0; ; $i++) {
+    $null = wevtutil.exe gli $channel 2>&1
+    if ($LASTEXITCODE -eq 0) { break }
+    if ($i -ge 20) { throw "Sysmon is installed, but Windows must restart before its log works. Restart Windows and run this script again." }
+    Start-Sleep -Seconds 1
+}
 $count = @(Get-WinEvent -LogName "Microsoft-Windows-Sysmon/Operational" -MaxEvents 5 -ErrorAction SilentlyContinue).Count
 Write-Host "  Microsoft-Windows-Sysmon/Operational is live ($count recent events readable)"
 

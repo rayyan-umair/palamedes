@@ -115,15 +115,8 @@ func (w Windows) Checks(ctx context.Context, st State) []Check {
 	defer cancel()
 	var cs []Check
 
-	b := build()
-	switch {
-	case b >= 26100:
-		cs = append(cs, Check{ID: "windows", Title: "Windows 11", State: OK, Detail: fmt.Sprintf("Build %d", b)})
-	case b >= 22000:
-		cs = append(cs, Check{ID: "windows", Title: "Windows 11", State: Warn, Detail: fmt.Sprintf("Build %d. Built-in Sysmon needs 24H2 (26100) or later; run Windows Update", b)})
-	default:
-		cs = append(cs, Check{ID: "windows", Title: "Windows 11", State: Fail, Detail: fmt.Sprintf("Build %d is not Windows 11", b)})
-	}
+	out, _ := hidden(ctx, "reg", "query", `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion`, "/v", "UBR")
+	cs = append(cs, windowsCheck(build(), revision(out)))
 
 	if svc, _ := platform.SysmonService(); svc != "" {
 		cs = append(cs, Check{ID: "sysmon", Title: "Sysmon sensor", State: OK, Detail: "The " + svc + " service is running"})
@@ -300,7 +293,7 @@ func (Windows) AdminSteps(ctx context.Context, user string) []Step {
 	// with it, and is what a Sysmon service is when the feature is off.
 	out, err := ps(ctx, `
 $f = Get-WindowsOptionalFeature -Online -FeatureName Sysmon -ErrorAction SilentlyContinue
-if (-not $f) { throw 'This Windows build has no built-in Sysmon. Run Windows Update (24H2 or later) and try again.' }
+if (-not $f) { throw 'This Windows build has no built-in Sysmon. Install every update in Windows Update (24H2 or 25H2 from March 2026 or later), restart, and try again.' }
 if ($f.State -eq 'Enabled') { 'Already on'; return }
 if (Get-Service -Name Sysmon64, Sysmon -ErrorAction SilentlyContinue) { throw 'A standalone Sysmon is installed. Uninstall it first (sysmon64 -u force), then run setup again.' }
 $r = Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -All -NoRestart
@@ -361,15 +354,31 @@ $g = Get-LocalGroup -SID '`+logReadersSID+`'
 # computers where a deleted account is still in the group.
 $m = $false
 try { Add-LocalGroupMember -Group $g -Member $sid } catch { if ($_.FullyQualifiedErrorId -like 'MemberExists*') { $m = $true } else { throw } }
-$log = Get-WinEvent -ListLog $env:PAL_CHANNEL
+# The log's settings are read directly. Get-WinEvent -ListLog also asks for
+# its size and age, which fails (error 4201) until Windows has started the
+# log, and that can be a while after Sysmon was installed.
 $ace = "(A;;0x1;;;$sid)"
-$sd = $log.SecurityDescriptor
-if (-not $sd.Contains($ace)) {
-  # Insert into the DACL, right after its header ("D:" and any flags), so
-  # an SACL ("S:...") after it is never extended by mistake.
-  if ($sd -match 'D:[A-Z]*') { $sd = $sd -replace '(D:[A-Z]*)', ('$1' + $ace) } else { $sd = $sd + 'D:' + $ace }
-  $log.SecurityDescriptor = $sd
-  $log.SaveChanges()
+for ($i = 0; ; $i++) {
+  try {
+    $log = New-Object System.Diagnostics.Eventing.Reader.EventLogConfiguration $env:PAL_CHANNEL
+    $sd = $log.SecurityDescriptor
+    if (-not $sd.Contains($ace)) {
+      # Insert into the DACL, right after its header ("D:" and any flags), so
+      # an SACL ("S:...") after it is never extended by mistake.
+      if ($sd -match 'D:[A-Z]*') { $sd = $sd -replace '(D:[A-Z]*)', ('$1' + $ace) } else { $sd = $sd + 'D:' + $ace }
+      $log.SecurityDescriptor = $sd
+      $log.SaveChanges()
+    }
+    break
+  } catch { if ($i -ge 15) { throw } }
+  Start-Sleep -Seconds 1
+}
+# Done only when the log really answers.
+for ($i = 0; ; $i++) {
+  $null = & "$env:PAL_SYSTEM32\wevtutil.exe" gli $env:PAL_CHANNEL
+  if ($LASTEXITCODE -eq 0) { break }
+  if ($i -ge 20) { throw 'Sysmon is installed, but Windows must restart before its log works. Restart Windows, then open setup again.' }
+  Start-Sleep -Seconds 1
 }
 if ($m) { 'Already allowed' } else { 'Allowed, from now on' }`, map[string]string{"USER": user, "CHANNEL": sysmonChannel})
 	if err != nil {

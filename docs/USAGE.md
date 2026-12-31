@@ -17,7 +17,7 @@ Nothing changes on the computer until the last one.
 | Step | What it asks or does |
 | --- | --- |
 | **Welcome** | What setup does, what Palamedes never records, this computer and account |
-| **This computer** | Checks Windows 11 (build 26100 or later for built-in Sysmon), the Sysmon service, read access to its log, the console port and disk space. **Fix with approval** shows one Windows (UAC) prompt and then turns on built-in Sysmon, installs `configs/sysmon-palamedes.xml` (embedded in the binary) and lets you read the log, at once, with no sign-out |
+| **This computer** | Checks Windows 11 (24H2 or 25H2, revision 7922 or later, for built-in Sysmon), the Sysmon service, read access to its log, the console port and disk space. **Fix with approval** shows one Windows (UAC) prompt and then turns on built-in Sysmon, installs `configs/sysmon-palamedes.xml` (embedded in the binary) and lets you read the log, at once, with no sign-out |
 | **Organization** | Organization name, device name (default: the computer name), security contact. The contact is shown with every "Was this you?" question and in alerts |
 | **Protection** | Operating mode, questions per day, quiet hours, Windows notifications, raw-event retention; install for this user, start at sign-in, start when setup finishes |
 | **AI summaries** | Off (default), Ollama on this computer, OpenAI-compatible (OpenAI, Azure OpenAI, a company gateway) or Anthropic. Address, model, API key, and for a provider off this computer an explicit consent box. **Test connection** asks the model for a one-word reply |

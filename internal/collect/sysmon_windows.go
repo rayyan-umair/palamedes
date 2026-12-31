@@ -54,11 +54,12 @@ const (
 	evtRenderEventXML        = 1
 	infinite                 = 0xFFFFFFFF
 
-	errNoMoreItems        syscall.Errno = 259
-	errInsufficientBuffer syscall.Errno = 122
-	errAccessDenied       syscall.Errno = 5
-	errEvtChannelNotFound syscall.Errno = 15007
-	errEvtInvalidQuery    syscall.Errno = 15001
+	errNoMoreItems         syscall.Errno = 259
+	errInsufficientBuffer  syscall.Errno = 122
+	errAccessDenied        syscall.Errno = 5
+	errEvtChannelNotFound  syscall.Errno = 15007
+	errEvtInvalidQuery     syscall.Errno = 15001
+	errWMIInstanceNotFound syscall.Errno = 4201 // the log exists, but Windows has not started it
 )
 
 // Sysmon collects from the Sysmon event channel.
@@ -191,6 +192,8 @@ func explain(err error) error {
 			return errors.New("Sysmon is not turned on: run `palamedes setup` (or scripts\\enable-sysmon.ps1 as administrator)")
 		case errAccessDenied:
 			return errors.New("this account may not read the Sysmon log: run `palamedes setup` and use Fix with approval (or scripts\\enable-sysmon.ps1)")
+		case errWMIInstanceNotFound:
+			return errors.New("the Sysmon log has not been started by Windows yet; if this stays, restart Windows")
 		case errEvtInvalidQuery:
 			return errors.New("the Sysmon query was rejected by the Event Log service")
 		}

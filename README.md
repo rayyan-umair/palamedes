@@ -122,7 +122,7 @@ Palamedes is one Go binary built from the standard library only: no third-party 
 
 ## Running it
 
-**Requirements:** Windows 11 24H2 or later (build 26100+, for the Sysmon built into Windows). Building from source needs Go 1.24+. The demo and the evaluation also run on Linux and macOS.
+**Requirements:** Windows 11 24H2 or 25H2 with the updates of March 2026 or later (build 26100.7922 / 26200.7922 or higher, for the Sysmon built into Windows). Building from source needs Go 1.24+. The demo and the evaluation also run on Linux and macOS.
 
 ### With a release build
 
