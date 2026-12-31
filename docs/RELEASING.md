@@ -78,7 +78,7 @@ only if it must not be downloaded at all (for example it contains a secret), and
 ## Building the same downloads locally
 
 ```
-make dist VERSION=0.4.0-m1        # or: scripts/package.sh 0.4.0-m1
+make dist VERSION=0.4.0-m1        # or: bash scripts/package.sh 0.4.0-m1
 ```
 
 Output goes to `dist/` (ignored by Git).

@@ -44,7 +44,7 @@ windows:
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/palamedes.exe ./cmd/palamedes
 
 dist:
-	scripts/package.sh $(VERSION) $(COMMIT)
+	bash scripts/package.sh $(VERSION) $(COMMIT)
 
 clean:
 	rm -rf bin dist

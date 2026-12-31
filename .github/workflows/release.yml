@@ -69,7 +69,7 @@ jobs:
           go run ./cmd/palamedes eval --out "$RUNNER_TEMP/eval"
 
       - name: Build the downloads
-        run: scripts/package.sh "$VERSION" "${GITHUB_SHA::7}"
+        run: bash scripts/package.sh "$VERSION" "${GITHUB_SHA::7}" # bash: commits from Windows lose the executable bit
 
       - name: Sign build provenance
         if: github.event.repository.visibility == 'public'
