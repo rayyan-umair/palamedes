@@ -32,7 +32,7 @@ for arch in amd64 arm64; do
     -o "$stage/bin/palamedes.exe" ./cmd/palamedes
   cp README.md LICENSE CHANGELOG.md "$stage/"
   mkdir -p "$stage/configs" && cp configs/*.xml "$stage/configs/"
-  cp scripts/enable-sysmon.ps1 scripts/install-startup.ps1 scripts/collect-diagnostics.ps1 "$stage/scripts/"
+  cp scripts/enable-sysmon.ps1 scripts/install-startup.ps1 scripts/collect-diagnostics.ps1 scripts/test-live.ps1 "$stage/scripts/"
   cp docs/USAGE.md docs/SECURITY.md docs/PRIVACY.md docs/TESTING.md docs/setup-demo.html docs/gui-demo.html "$stage/docs/"
   cp -r third_party/ibm-plex "$stage/third_party/"
   (cd "$out/stage" && zip -qr -X "$out/$name.zip" "$name")

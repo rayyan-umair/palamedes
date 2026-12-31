@@ -20,7 +20,10 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    [string]$Config = (Join-Path (Split-Path -Parent $PSScriptRoot) "configs\sysmon-palamedes.xml")
+    [string]$Config = (Join-Path (Split-Path -Parent $PSScriptRoot) "configs\sysmon-palamedes.xml"),
+    # The account Palamedes runs as. Defaults to the account running this
+    # script; pass it when an administrator elevates for a standard user.
+    [string]$User = "$env:USERDOMAIN\$env:USERNAME"
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,11 +31,9 @@ function Step([string]$Text) { Write-Host "`n> $Text" -ForegroundColor DarkYello
 
 if (-not (Test-Path $Config)) { throw "Sysmon configuration not found: $Config" }
 
-# A standalone Sysinternals Sysmon conflicts with the built-in feature.
-$standalone = Get-Service -Name Sysmon, Sysmon64 -ErrorAction SilentlyContinue |
-    Where-Object { $_.BinaryPathName -notlike "*\Windows\System32\*" -and $_.Status }
-if ($standalone) {
-    throw "A standalone Sysmon is installed. Uninstall it first (sysmon64 -u force), then run this script again."
+function Get-Sysmon {
+    Get-Service -Name Sysmon, Sysmon64 -ErrorAction SilentlyContinue |
+        Sort-Object { $_.Status -ne "Running" } | Select-Object -First 1
 }
 
 Step "Enabling the built-in Sysmon feature"
@@ -41,43 +42,66 @@ if (-not $feature) {
     throw "This Windows build has no built-in Sysmon feature. Update Windows 11 (24H2 or later with the 2026 updates)."
 }
 if ($feature.State -ne "Enabled") {
-    Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart | Out-Null
+    # A Sysmon service while the feature is off is a standalone Sysinternals
+    # Sysmon, which conflicts with the built-in one.
+    if (Get-Sysmon) { throw "A standalone Sysmon is installed. Uninstall it first (sysmon64 -u force), then run this script again." }
+    $result = Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -All -NoRestart
     Write-Host "  enabled"
+    if ($result.RestartNeeded) { Write-Host "  Windows asks for a restart; if the next step fails, restart and run this again" -ForegroundColor Yellow }
 } else {
     Write-Host "  already enabled"
 }
 
 Step "Installing the Sysmon service with Palamedes' configuration"
-$svc = Get-Service -Name Sysmon64, Sysmon -ErrorAction SilentlyContinue | Select-Object -First 1
+$exe = @("$env:windir\System32\Sysmon.exe", "$env:windir\System32\Sysmon\Sysmon.exe") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $exe) { throw "Sysmon is enabled but Windows must restart before it can start. Restart, then run this script again." }
+# sysmon writes to stderr as well, which must not stop this script. Microsoft
+# documents "sysmon -i <config>"; the standalone version also wants
+# -accepteula. The service decides whether it worked: it must be running.
+$svc = Get-Sysmon
+$ErrorActionPreference = "Continue"
 if ($svc) {
-    sysmon -c $Config
+    if ($svc.Status -ne "Running") { Start-Service -Name $svc.Name }
+    & $exe -c $Config
+    if ($LASTEXITCODE) { throw "sysmon returned $LASTEXITCODE" }
 } else {
-    sysmon -accepteula -i $Config
+    & $exe -accepteula -i $Config
+    if ($LASTEXITCODE -or -not (Get-Sysmon)) { & $exe -i $Config }
 }
-if ($LASTEXITCODE) { throw "sysmon returned $LASTEXITCODE" }
+$ErrorActionPreference = "Stop"
+for ($i = 0; $i -lt 40; $i++) {
+    $svc = Get-Sysmon
+    if ($svc -and $svc.Status -eq "Running") { break }
+    Start-Sleep -Milliseconds 500
+}
+if (-not $svc -or $svc.Status -ne "Running") { throw "The Sysmon service did not start. Restart Windows and run this script again." }
+Write-Host "  the $($svc.Name) service is running"
 
-Step "Allowing $env:USERNAME to read the Sysmon log"
-$sid = ([System.Security.Principal.WindowsIdentity]::GetCurrent()).User.Value
+Step "Allowing $User to read the Sysmon log"
+$sid = (New-Object System.Security.Principal.NTAccount($User)).Translate([System.Security.Principal.SecurityIdentifier]).Value
 $group = Get-LocalGroup -SID "S-1-5-32-573"   # Event Log Readers, in any language
-$already = Get-LocalGroupMember -Group $group -ErrorAction SilentlyContinue |
-    Where-Object { $_.SID.Value -eq $sid }
-if (-not $already) {
+try {
     Add-LocalGroupMember -Group $group -Member $sid
     Write-Host "  added to Event Log Readers"
-} else {
+} catch {
+    if ($_.FullyQualifiedErrorId -notlike "MemberExists*") { throw }
     Write-Host "  already in Event Log Readers"
 }
 # Group membership applies at the next sign-in; an entry on the log applies now.
 $log = Get-WinEvent -ListLog "Microsoft-Windows-Sysmon/Operational"
 $ace = "(A;;0x1;;;$sid)"
-if ($log.SecurityDescriptor -notlike "*$ace*") {
-    $log.SecurityDescriptor = $log.SecurityDescriptor + $ace
+$sd = $log.SecurityDescriptor
+if (-not $sd.Contains($ace)) {
+    # Into the DACL, right after its header, never into an SACL after it.
+    if ($sd -match 'D:[A-Z]*') { $sd = $sd -replace '(D:[A-Z]*)', ('$1' + $ace) } else { $sd = $sd + "D:" + $ace }
+    $log.SecurityDescriptor = $sd
     $log.SaveChanges()
     Write-Host "  read access granted on the log"
 }
 
 Step "Checking the channel"
-$count = (Get-WinEvent -LogName "Microsoft-Windows-Sysmon/Operational" -MaxEvents 5 -ErrorAction SilentlyContinue).Count
+$count = @(Get-WinEvent -LogName "Microsoft-Windows-Sysmon/Operational" -MaxEvents 5 -ErrorAction SilentlyContinue).Count
 Write-Host "  Microsoft-Windows-Sysmon/Operational is live ($count recent events readable)"
 
 Write-Host "`n[ok] Ready. Start Palamedes with:  .\bin\palamedes.exe run" -ForegroundColor Green

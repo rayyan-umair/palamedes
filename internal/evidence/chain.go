@@ -22,11 +22,13 @@ package evidence
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,7 +87,15 @@ type Report struct {
 	Reason    string    `json:"reason,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
 	Anchored  int       `json:"anchored"` // checkpoints that matched
+
+	size    int64 // bytes up to the end of the last whole record
+	torn    bool  // the only fault is a last line that was cut short
+	unended bool  // the last record is whole but has no line end
 }
+
+// Incomplete reports whether the only fault is a last record cut short: an
+// interrupted write, or one that is happening right now.
+func (r Report) Incomplete() bool { return r.torn }
 
 // Chain is the append-only log. Safe for concurrent use.
 type Chain struct {
@@ -94,44 +104,121 @@ type Chain struct {
 	f    *os.File
 	seq  uint64
 	head string
+	size int64    // bytes of whole, verified records in the file
 	tail []Record // recent records for the dashboard
+
+	unlock func() // releases this process's hold on the chain (nil: read only)
 }
 
 // FileName is the evidence log's name inside the data directory.
 const FileName = "evidence.log"
 
-// Open opens or creates the chain in dir. An existing log is verified while
-// loading; a broken log is not silently extended: Open returns an error that
-// names the first bad record, so the break stays visible.
+// ErrInUse is returned by Open while another process holds the chain. Two
+// writers would each extend the chain from the same head and break it.
+var ErrInUse = errors.New("evidence: another Palamedes is using this evidence log")
+
+// Open opens or creates the chain in dir for writing, and holds it for this
+// process until Close. An existing log is verified while loading; a broken
+// log is not silently extended: Open returns an error that names the first
+// bad record, so the break stays visible.
+//
+// One kind of damage is not tampering: a last line cut short because the
+// computer lost power while it was being written. Those bytes are moved to
+// a file next to the log and the recovery is itself recorded.
 func Open(dir string) (*Chain, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	unlock, err := lockFile(filepath.Join(dir, "evidence.lock"))
+	if err != nil {
+		return nil, err
+	}
+	c := &Chain{path: filepath.Join(dir, FileName), head: Genesis, unlock: unlock}
+	if err := c.load(); err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// OpenWait is Open, waiting up to limit for a previous copy of Palamedes to
+// finish closing the chain.
+func OpenWait(dir string, limit time.Duration) (*Chain, error) {
+	for deadline := time.Now().Add(limit); ; time.Sleep(200 * time.Millisecond) {
+		c, err := Open(dir)
+		if !errors.Is(err, ErrInUse) || time.Now().After(deadline) {
+			return c, err
+		}
+	}
+}
+
+// OpenRead opens the chain for reading and verifying only. It changes
+// nothing on disk, so it is safe while Palamedes is running.
+func OpenRead(dir string) (*Chain, error) {
 	c := &Chain{path: filepath.Join(dir, FileName), head: Genesis}
+	if _, err := os.Stat(c.path); err != nil {
+		return nil, fmt.Errorf("evidence: no log in %s: %w", dir, err)
+	}
+	return c, nil
+}
+
+// load verifies the log, recovers from an interrupted write and opens the
+// file for appending.
+func (c *Chain) load() error {
 	rep, err := c.scan(func(r Record) {
 		c.seq, c.head = r.Seq, r.Hash
 		c.remember(r)
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !rep.OK {
-		return nil, fmt.Errorf("evidence: log %s fails verification at record %d: %s", c.path, rep.BrokenAt, rep.Reason)
+	if !rep.OK && !rep.torn {
+		return fmt.Errorf("evidence: log %s fails verification at record %d: %s", c.path, rep.BrokenAt, rep.Reason)
 	}
-	f, err := os.OpenFile(c.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return nil, err
+	c.size = rep.size
+	saved := ""
+	if rep.torn {
+		if saved, err = c.setAside(); err != nil {
+			return err
+		}
 	}
-	c.f = f
+	if c.f, err = os.OpenFile(c.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err != nil {
+		return err
+	}
+	if rep.unended { // the last record is whole; only its line end is missing
+		if _, err := c.f.Write([]byte("\n")); err != nil {
+			return err
+		}
+		c.size++
+	}
 	if c.seq == 0 {
 		if _, err := c.Append(KindGenesis, "", map[string]any{
 			"product": version.Product, "version": version.Version,
 			"format": version.EvidenceFormat, "note": "start of the evidence chain",
 		}); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return c, nil
+	if saved != "" {
+		_, err = c.Append(KindHealth, "recovery", map[string]string{
+			"note": "the last write was interrupted (power loss or a forced stop); the incomplete record was set aside",
+			"file": filepath.Base(saved),
+		})
+	}
+	return err
+}
+
+// setAside moves the bytes after the last whole record to their own file.
+func (c *Chain) setAside() (string, error) {
+	data, err := os.ReadFile(c.path)
+	if err != nil {
+		return "", err
+	}
+	saved := c.path + ".torn-" + time.Now().UTC().Format("20060102T150405.000")
+	if err := os.WriteFile(saved, data[c.size:], 0o600); err != nil {
+		return "", err
+	}
+	return saved, os.Truncate(c.path, c.size)
 }
 
 // Append adds a record and syncs it to disk before returning. Evidence is low
@@ -153,14 +240,21 @@ func (c *Chain) Append(kind, ref string, v any) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	if _, err := c.f.Write(append(line, '\n')); err != nil {
+	line = append(line, '\n')
+	if _, err := c.f.Write(line); err != nil {
+		// A full disk can leave half a line; take it back, so the next
+		// record does not continue it.
+		_ = os.Truncate(c.path, c.size)
 		return Record{}, fmt.Errorf("evidence: write: %w", err)
 	}
-	if err := c.f.Sync(); err != nil {
-		return Record{}, fmt.Errorf("evidence: sync: %w", err)
-	}
+	c.size += int64(len(line))
+	// The record is in the file: the chain continues from it even if the
+	// disk could not confirm the write.
 	c.seq, c.head = r.Seq, r.Hash
 	c.remember(r)
+	if err := c.f.Sync(); err != nil {
+		return r, fmt.Errorf("evidence: sync: %w", err)
+	}
 	return r, nil
 }
 
@@ -241,11 +335,20 @@ func (c *Chain) scan(fn func(Record)) (Report, error) {
 		return rep, err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
+	in := bufio.NewReaderSize(f, 64<<10)
 	prev, want := Genesis, uint64(1)
-	for sc.Scan() {
-		if len(strings.TrimSpace(sc.Text())) == 0 {
+	for offset := int64(0); ; {
+		line, rerr := in.ReadBytes('\n')
+		if rerr != nil && rerr != io.EOF {
+			return rep, rerr
+		}
+		last := rerr == io.EOF // no line end: the end of the file
+		offset += int64(len(line))
+		if len(bytes.TrimSpace(line)) == 0 {
+			if last {
+				return rep, nil
+			}
+			rep.size = offset
 			continue
 		}
 		var r Record
@@ -253,7 +356,11 @@ func (c *Chain) scan(fn func(Record)) (Report, error) {
 			rep.OK, rep.BrokenAt, rep.Reason = false, want, why
 			return rep, nil
 		}
-		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
+		if err := json.Unmarshal(line, &r); err != nil {
+			if last {
+				rep.torn = true
+				return fail("the last record is incomplete (interrupted write); Palamedes sets it aside when it next starts")
+			}
 			return fail("record is not valid JSON")
 		}
 		switch {
@@ -270,22 +377,28 @@ func (c *Chain) scan(fn func(Record)) (Report, error) {
 			fn(r)
 		}
 		prev, want = r.Hash, want+1
-		rep.Records, rep.Head = r.Seq, r.Hash
+		rep.Records, rep.Head, rep.size, rep.unended = r.Seq, r.Hash, offset, last
+		if last {
+			return rep, nil
+		}
 	}
-	return rep, sc.Err()
 }
 
 // Path returns the log's location on disk.
 func (c *Chain) Path() string { return c.path }
 
-// Close closes the log file.
+// Close closes the log file and lets another process open it.
 func (c *Chain) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.f == nil {
-		return nil
+	var err error
+	if c.f != nil {
+		err = c.f.Close()
+		c.f = nil
 	}
-	err := c.f.Close()
-	c.f = nil
+	if c.unlock != nil {
+		c.unlock()
+		c.unlock = nil
+	}
 	return err
 }

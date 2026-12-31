@@ -7,6 +7,10 @@
 //
 //                  setup       the setup wizard, in the browser (also what a
 //                              double-click on palamedes.exe opens)
+//                  open        open the running console (the Start menu's
+//                              "Palamedes" shortcut), starting it if needed
+//                  stop        stop the copy that runs in the background
+//                  uninstall   remove Palamedes from this account
 //                  run         watch this Windows machine (Sysmon + foreground)
 //                  demo        the full product on a simulated user, any OS
 //                  eval        replay the scripted scenarios and score them
@@ -80,6 +84,12 @@ func main() {
 		err = cmdSetup(args)
 	case "setup-admin":
 		err = cmdSetupAdmin(args)
+	case "open":
+		err = cmdOpen(args)
+	case "stop":
+		err = cmdStop(args)
+	case "uninstall":
+		err = cmdUninstall(args)
 	case "run":
 		err = cmdRun(args)
 	case "demo":
@@ -116,6 +126,9 @@ Usage:
 
 Commands:
   setup       Set Palamedes up in a guided wizard (opens in your browser)
+  open        Open the console of the running Palamedes (starting it if needed)
+  stop        Stop the Palamedes that runs in the background
+  uninstall   Remove Palamedes from this account (asks first)
   run         Watch this Windows 11 machine (built-in Sysmon + foreground/input)
   demo        Run the full product on a simulated user, with scripted attacks
   eval        Replay the scripted scenarios and publish detection metrics
@@ -138,7 +151,7 @@ func cmdRun(args []string) error {
 	budget := fs.Int("budget", 3, "interrupting questions per day (default: as set in setup)")
 	retain := fs.Int("retention", 30, "days of raw events to keep (default: as set in setup)")
 	noOpen := fs.Bool("no-open", false, "do not open the dashboard in a browser")
-	logPath := fs.String("log", "", "also write the log, and the dashboard sign-in link, to this file (rotated at 10 MB)")
+	logPath := fs.String("log", "", "write the log, with the dashboard sign-in link, to this file (default: palamedes.log in the data directory; rotated at 10 MB)")
 	background := fs.Bool("background", false, "run with no window (used by the sign-in task); implies --no-open")
 	_ = fs.Parse(args)
 	if *background {
@@ -172,6 +185,11 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
+	if *logPath == "" {
+		// Always in the same place: `palamedes open`, the test script and
+		// the diagnostics find the running copy through this file.
+		*logPath = filepath.Join(dir, "palamedes.log")
+	}
 	log, closeLog, err := fileLogger(*logPath)
 	if err != nil {
 		ln.Close()
@@ -179,8 +197,8 @@ func cmdRun(args []string) error {
 	}
 	defer closeLog()
 	eng, err := engine.New(engine.Config{DataDir: dir, Mode: m, Budget: *budget, BudgetSet: given["budget"],
-		Retention: time.Duration(*retain) * 24 * time.Hour,
-		Executor:  action.NewLive(filepath.Join(dir, "quarantine")), Logger: log})
+		Retention: time.Duration(*retain) * 24 * time.Hour, LockWait: 15 * time.Second,
+		Executor: action.NewLive(filepath.Join(dir, "quarantine")), Logger: log})
 	if err != nil {
 		ln.Close()
 		return err
@@ -212,6 +230,11 @@ func cmdSetup(args []string) error {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	wiz := setup.New(setup.NewSystem(), dir)
+	if f, err := os.OpenFile(filepath.Join(dir, "setup.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		defer f.Close()
+		wiz.Log = slog.New(slog.NewTextHandler(f, nil))
+		wiz.Log.Info("setup started", "version", version.Version, "user", wiz.System().User(), "simulated", wiz.System().Simulated())
+	}
 	srv, err := web.NewSetup(wiz, *addr, log)
 	if err != nil {
 		ln.Close()
@@ -232,6 +255,127 @@ func cmdSetup(args []string) error {
 	err = srv.Serve(ctx, ln)
 	fmt.Println("\n  Setup closed.")
 	return err
+}
+
+// cmdOpen opens the console of the Palamedes that runs in the background.
+// The sign-in link changes at every start and is written to the log; this
+// reads the newest one, so nobody has to dig through the log by hand. When
+// Palamedes is not running it is started (through the sign-in task when
+// there is one) and the new link is awaited.
+func cmdOpen(args []string) error {
+	fs := flag.NewFlagSet("open", flag.ExitOnError)
+	data := fs.String("data", "", "data directory (default: per-user application data)")
+	print := fs.Bool("print", false, "print the link instead of opening it")
+	_ = fs.Parse(args)
+	dir, err := dataDir(*data)
+	if err != nil {
+		return err
+	}
+	logPath := filepath.Join(dir, "palamedes.log")
+	sys := setup.NewSystem()
+	url := ""
+	if sys.Running() {
+		url = setup.ConsoleURL(logPath)
+	} else {
+		fmt.Println("Palamedes is not running; starting it…")
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		mark := setup.LogSize(logPath)
+		if err := sys.Start(exe, logPath); err != nil {
+			return fmt.Errorf("could not start Palamedes: %w (run `palamedes setup`)", err)
+		}
+		url = setup.WaitForConsole(context.Background(), logPath, mark, 30*time.Second)
+	}
+	if url == "" {
+		return fmt.Errorf("no console link found in %s: run `palamedes setup`, or start Palamedes with `palamedes run`", logPath)
+	}
+	if *print {
+		fmt.Println(url)
+		return nil
+	}
+	fmt.Println("Opening", url)
+	return platform.OpenBrowser(url)
+}
+
+// cmdStop stops the Palamedes that runs hidden in the background. It starts
+// again at the next sign-in, or with `palamedes open`.
+func cmdStop(args []string) error {
+	fs := flag.NewFlagSet("stop", flag.ExitOnError)
+	data := fs.String("data", "", "data directory (default: per-user application data)")
+	_ = fs.Parse(args)
+	dir, err := dataDir(*data)
+	if err != nil {
+		return err
+	}
+	sys := setup.NewSystem()
+	if !sys.Running() {
+		fmt.Println("Palamedes is not running.")
+		return nil
+	}
+	fmt.Println("Stopping Palamedes…")
+	if err := sys.Stop(context.Background(), dir); err != nil {
+		return err
+	}
+	fmt.Println("Stopped. It starts again at the next sign-in, or with `palamedes open`.")
+	return nil
+}
+
+// cmdUninstall undoes what setup did for this user: it stops Palamedes and
+// removes the start at sign-in, the shortcuts, the installed copy and,
+// unless asked to keep it, the data.
+func cmdUninstall(args []string) error {
+	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
+	data := fs.String("data", "", "data directory (default: per-user application data)")
+	keep := fs.Bool("keep-data", false, "keep settings, learned behaviour, findings and evidence")
+	yes := fs.Bool("yes", false, "do not ask")
+	_ = fs.Parse(args)
+	dir, err := dataDir(*data)
+	if err != nil {
+		return err
+	}
+	sys := setup.NewSystem()
+	fmt.Println("This stops Palamedes and removes its start at sign-in, its Start menu entries and\n" + sys.InstallDir())
+	if *keep {
+		fmt.Println("Your data stays in " + dir)
+	} else {
+		fmt.Println("and deletes its settings, keys, findings and evidence in\n" + dir)
+	}
+	if !*yes {
+		fmt.Print("\nType yes to continue: ")
+		var answer string
+		if _, _ = fmt.Scanln(&answer); !strings.EqualFold(strings.TrimSpace(answer), "yes") {
+			fmt.Println("Nothing was changed.")
+			return nil
+		}
+	}
+	if sys.Running() {
+		if err := sys.Stop(context.Background(), dir); err != nil {
+			return err
+		}
+	}
+	// Go on when one part fails, and say so at the end: the rest should
+	// still be removed.
+	problems := sys.RemoveTask()
+	left, err := sys.Uninstall()
+	problems = errors.Join(problems, err)
+	if !*keep {
+		gone, err := setup.DeleteData(dir)
+		problems = errors.Join(problems, err)
+		if !gone {
+			fmt.Println("Kept: files in " + dir + " that Palamedes did not create, or that it holds in quarantine.")
+		}
+	}
+	if problems != nil {
+		return problems
+	}
+	fmt.Println("\nPalamedes is removed from this account.")
+	if left != "" {
+		fmt.Println("You can delete the last file: " + left)
+	}
+	fmt.Println("Sysmon is part of Windows and stays on. To turn it off, in Terminal (Admin):\n  sysmon -u\n  Disable-WindowsOptionalFeature -Online -FeatureName Sysmon")
+	return nil
 }
 
 // cmdSetupAdmin is the elevated half of setup. It is started by setup with
@@ -444,11 +588,10 @@ func cmdVerify(args []string) error {
 	if err != nil {
 		return err
 	}
-	chain, err := evidence.Open(dir)
+	chain, err := evidence.OpenRead(dir) // reads only, so it works while Palamedes runs
 	if err != nil {
-		return err // Open already verifies; a broken chain is reported here
+		return err
 	}
-	defer chain.Close()
 	if *cpDir == "" {
 		*cpDir = filepath.Join(dir, "checkpoints")
 	}
@@ -457,6 +600,10 @@ func cmdVerify(args []string) error {
 		return err
 	}
 	rep := chain.VerifyAnchored(cps, *pin)
+	for i := 0; i < 5 && !rep.OK && rep.Incomplete(); i++ {
+		time.Sleep(200 * time.Millisecond) // caught a record while it was being written
+		rep = chain.VerifyAnchored(cps, *pin)
+	}
 	if !rep.OK {
 		return fmt.Errorf("evidence chain FAILED at record %d: %s", rep.BrokenAt, rep.Reason)
 	}
@@ -475,6 +622,9 @@ func cmdCheckpoint(args []string) error {
 		return err
 	}
 	chain, err := evidence.Open(dir)
+	if errors.Is(err, evidence.ErrInUse) {
+		return errors.New("the running Palamedes holds the evidence log: sign a checkpoint on the console's Evidence page, or run `palamedes stop` first")
+	}
 	if err != nil {
 		return err
 	}
@@ -512,6 +662,9 @@ func cmdReport(args []string) error {
 		return err
 	}
 	eng, err := engine.New(engine.Config{DataDir: dir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if errors.Is(err, evidence.ErrInUse) {
+		return errors.New("the running Palamedes holds its data: download the report from the console, or run `palamedes stop` first")
+	}
 	if err != nil {
 		return err
 	}
@@ -548,6 +701,15 @@ func logLevel() slog.Level {
 // generation kept), so a machine that runs for months stays bounded.
 const maxLogBytes = 10 << 20
 
+// quietly passes writes on and ignores their failure. Started hidden,
+// Palamedes has no stderr to write to; that must not cost the log file.
+type quietly struct{ w io.Writer }
+
+func (q quietly) Write(p []byte) (int, error) {
+	_, _ = q.w.Write(p)
+	return len(p), nil
+}
+
 // fileLogger logs to stderr and, when path is set, appends to that file too.
 func fileLogger(path string) (*slog.Logger, func(), error) {
 	if path == "" {
@@ -563,6 +725,6 @@ func fileLogger(path string) (*slog.Logger, func(), error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("--log: %w", err)
 	}
-	h := slog.NewTextHandler(io.MultiWriter(os.Stderr, f), &slog.HandlerOptions{Level: logLevel()})
+	h := slog.NewTextHandler(io.MultiWriter(f, quietly{os.Stderr}), &slog.HandlerOptions{Level: logLevel()})
 	return slog.New(h), func() { _ = f.Close() }, nil
 }

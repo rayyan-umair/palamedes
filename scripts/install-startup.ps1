@@ -31,6 +31,7 @@ $TaskName = "Palamedes"
 
 if ($Uninstall) {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name $TaskName -ErrorAction SilentlyContinue
     Write-Host "[ok] Palamedes will no longer start at sign-in." -ForegroundColor Green
     return
 }
@@ -53,5 +54,4 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Se
 $shown = if ($Mode) { "$Mode mode" } else { "the saved mode" }
 Write-Host "[ok] Palamedes will start at sign-in in $shown." -ForegroundColor Green
 Write-Host "  Start it now:  Start-ScheduledTask -TaskName $TaskName"
-Write-Host "  The sign-in link is written to $Log each time it starts:"
-Write-Host "    Select-String -Path `"$Log`" -Pattern 'dashboard ready' | Select-Object -Last 1"
+Write-Host "  Open the console:  & `"$Exe`" open   (reads the newest sign-in link from $Log)"

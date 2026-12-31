@@ -130,7 +130,7 @@ Palamedes is one Go binary built from the standard library only: no third-party 
 2. Double-click `bin\palamedes.exe`. The setup wizard opens in your browser.
 3. Work down the steps. Use **Fix with approval** on the system check, **Test connection** and **Send test alert** where they apply, then **Apply**.
 
-Palamedes installs itself for your Windows account, starts hidden at every sign-in, and opens the console. Run `palamedes.exe` again at any time to change your choices. The console's **Policy** page edits the same settings while it runs.
+Palamedes installs itself for your Windows account, starts hidden at every sign-in, and opens the console. Afterwards, **Start → Palamedes** opens the console and **Start → Palamedes Setup** changes your choices. The console's **Policy** page edits the same settings while it runs.
 
 ### From source
 
@@ -157,6 +157,9 @@ For people who prefer scripts to the wizard:
 
 ```text
 palamedes setup       Set Palamedes up in a guided wizard (also: double-click palamedes.exe)
+palamedes open        Open the running console (the Start menu's "Palamedes"), starting it if needed
+palamedes stop        Stop the copy that runs in the background
+palamedes uninstall   Remove Palamedes from this account (asks first)
 palamedes run         Watch this Windows 11 machine
 palamedes demo        The full product on a simulated user, with scripted attacks
 palamedes eval        Replay the scenarios and publish detection metrics

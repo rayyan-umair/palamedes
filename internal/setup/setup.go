@@ -27,6 +27,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +42,7 @@ import (
 	"palamedes/internal/version"
 )
 
-// StopFile, created in the data folder, asks a running Palamedes to stop
+// StopFile is the file that, created in the data folder, asks a running Palamedes to stop
 // cleanly (it checks every two seconds and writes its checkpoint on the way out).
 const StopFile = "stop.request"
 
@@ -100,6 +102,9 @@ type System interface {
 	Stop(ctx context.Context, dataDir string) error
 	Start(exe, logPath string) error
 	SignOut() error
+	// Uninstall removes the installed copy and its shortcuts. left names a
+	// file that could not be removed yet ("" when nothing is left).
+	Uninstall() (left string, err error)
 }
 
 // Plan is what the person chose in the wizard.
@@ -129,6 +134,9 @@ type Wizard struct {
 	dataDir string
 	AI      *ai.Client
 	Forward *forward.Dispatcher
+	// Log records what setup checked and did (setup.log in the data
+	// folder), so a failure on a test machine can be diagnosed afterwards.
+	Log *slog.Logger
 
 	mu       sync.Mutex
 	progress Progress
@@ -139,7 +147,8 @@ type Wizard struct {
 
 // New prepares a wizard for dataDir.
 func New(sys System, dataDir string) *Wizard {
-	return &Wizard{sys: sys, dataDir: dataDir, AI: ai.New(), Forward: forward.NewDispatcher(), Done: make(chan struct{})}
+	return &Wizard{sys: sys, dataDir: dataDir, AI: ai.New(), Forward: forward.NewDispatcher(), Done: make(chan struct{}),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 }
 
 // Finish ends the session.
@@ -199,8 +208,23 @@ func (w *Wizard) Current() Current {
 			config.AIAnthropic: config.DefaultURL(config.AIAnthropic)}}
 }
 
+// ConsoleURL returns the sign-in link of the running Palamedes, or "" when
+// it is not running.
+func (w *Wizard) ConsoleURL() string {
+	if !w.sys.Running() {
+		return ""
+	}
+	return ConsoleURL(filepath.Join(w.dataDir, "palamedes.log"))
+}
+
 // Checks runs the system check.
-func (w *Wizard) Checks(ctx context.Context) []Check { return w.sys.Checks(ctx, w.LoadState()) }
+func (w *Wizard) Checks(ctx context.Context) []Check {
+	cs := w.sys.Checks(ctx, w.LoadState())
+	for _, c := range cs {
+		w.Log.Info("check", "id", c.ID, "state", c.State, "detail", c.Detail)
+	}
+	return cs
+}
 
 // NeedsAdmin reports whether any check is fixed by the administrator step.
 func NeedsAdmin(cs []Check) bool {
@@ -222,7 +246,9 @@ func AdminArgs(user, out string) []string {
 func (w *Wizard) FixAdmin(ctx context.Context) ([]Step, error) {
 	out := filepath.Join(os.TempDir(), "palamedes-setup-admin-"+time.Now().Format("150405.000")+".json")
 	defer os.Remove(out)
+	w.Log.Info("administrator step: asking Windows for approval", "user", w.sys.User())
 	if err := w.sys.Elevate(ctx, AdminArgs(w.sys.User(), out)); err != nil {
+		w.Log.Error("administrator step", "err", err)
 		return nil, err
 	}
 	var steps []Step
@@ -232,6 +258,7 @@ func (w *Wizard) FixAdmin(ctx context.Context) ([]Step, error) {
 	}
 	failed := false
 	for _, s := range steps {
+		w.Log.Info("administrator step", "step", s.ID, "state", s.State, "detail", s.Detail)
 		if s.State == Failed {
 			failed = true
 		}
@@ -250,8 +277,41 @@ func (w *Wizard) FixAdmin(ctx context.Context) ([]Step, error) {
 func RunAdmin(ctx context.Context, sys System, user, out string) error {
 	steps := sys.AdminSteps(ctx, user)
 	b, _ := json.MarshalIndent(steps, "", "  ")
-	return os.WriteFile(out, b, 0o600)
+	// This runs as administrator and the path comes from the command line:
+	// create a new file only, never write over an existing one.
+	f, err := os.OpenFile(out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	return errors.Join(err, f.Close())
 }
+
+// dataNames are the files and folders Palamedes keeps in its data folder.
+// Quarantined files are the user's own and are not in the list.
+var dataNames = []string{"events", "checkpoints", "allow.json*", "baseline.json*", "trends.json*", "settings.json*", "secrets.json*",
+	"setup-state.json", "privacy.salt", "evidence.log*", "evidence.key", "evidence.lock", "palamedes.log*", "setup.log", StopFile}
+
+// DeleteData removes everything Palamedes recorded in dir, by name, so a
+// folder that also holds other things (a mistyped --data) keeps them. It
+// reports whether the folder itself is gone.
+func DeleteData(dir string) (gone bool, err error) {
+	for _, n := range dataNames {
+		paths, _ := filepath.Glob(filepath.Join(escapeGlob(dir), n))
+		for _, p := range paths {
+			err = errors.Join(err, os.RemoveAll(p))
+		}
+	}
+	q := filepath.Join(dir, "quarantine")
+	_ = os.Remove(q) // only when empty
+	_ = os.Remove(dir)
+	_, serr := os.Stat(dir)
+	return errors.Is(serr, os.ErrNotExist), err
+}
+
+// escapeGlob keeps a folder name with [ in it from acting as a pattern.
+// (On Windows, Match has no escape character, but reads [[] as [.)
+func escapeGlob(dir string) string { return strings.ReplaceAll(dir, "[", "[[]") }
 
 // ── Apply ────────────────────────────────────────────────────────────────────
 
@@ -265,6 +325,11 @@ func (w *Wizard) Progress() Progress {
 }
 
 func (w *Wizard) set(id, state, detail string) {
+	lvl := slog.LevelInfo
+	if state == Failed {
+		lvl = slog.LevelError
+	}
+	w.Log.Log(context.Background(), lvl, "apply step", "step", id, "state", state, "detail", detail)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for i := range w.progress.Steps {
@@ -413,9 +478,9 @@ func (w *Wizard) apply(plan Plan) {
 			fail("start", err)
 			return
 		}
-		url = waitForURL(ctx, logPath, mark, 20*time.Second)
+		url = waitForURL(ctx, logPath, mark, 45*time.Second)
 		if url == "" {
-			fail("start", errors.New("Palamedes started but did not report its console link within 20 seconds; see "+logPath))
+			fail("start", errors.New("Palamedes started but did not report its console link within 45 seconds; see "+logPath))
 			return
 		}
 		w.set("start", Done, "Running")
@@ -487,19 +552,57 @@ func findURL(path string, mark int64) string {
 		return ""
 	}
 	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() < mark {
+		mark = 0 // the log was rotated since the mark: read the new file whole
+	}
 	if _, err := f.Seek(mark, 0); err != nil {
 		return ""
 	}
 	url := ""
 	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
-		line := sc.Text()
-		if i := strings.Index(line, "url=http://127.0.0.1:"); i >= 0 && strings.Contains(line, "dashboard ready") {
-			url = strings.Fields(line[i+4:])[0]
+		if u := consoleLink(sc.Text()); u != "" {
+			url = u
 		}
 	}
 	return url
 }
+
+// consoleLink extracts the sign-in link from a "dashboard ready" log line.
+// slog's text format quotes values that contain "=" (the token query does):
+// url="http://127.0.0.1:7470/?token=…"; plain url=http://… is read too.
+func consoleLink(line string) string {
+	if !strings.Contains(line, "dashboard ready") {
+		return ""
+	}
+	i := strings.Index(line, "url=")
+	if i < 0 {
+		return ""
+	}
+	v := strings.TrimPrefix(line[i+len("url="):], `"`)
+	if end := strings.IndexAny(v, "\" \t"); end >= 0 {
+		v = v[:end]
+	}
+	if !strings.HasPrefix(v, "http://127.0.0.1:") {
+		return ""
+	}
+	return v
+}
+
+// ConsoleURL returns the sign-in link of the most recent start written to
+// the log at path, or "" if there is none.
+func ConsoleURL(path string) string { return findURL(path, 0) }
+
+// WaitForConsole waits up to limit for a start newer than offset mark to
+// write its sign-in link to the log, and returns it.
+func WaitForConsole(ctx context.Context, path string, mark int64, limit time.Duration) string {
+	return waitForURL(ctx, path, mark, limit)
+}
+
+// LogSize is the current size of the log at path (0 if there is none),
+// the mark to pass to WaitForConsole before starting Palamedes.
+func LogSize(path string) int64 { return logSize(path) }
 
 // ── Tests from the wizard ────────────────────────────────────────────────────
 

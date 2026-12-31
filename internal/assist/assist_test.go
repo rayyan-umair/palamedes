@@ -47,3 +47,15 @@ func TestBudget(t *testing.T) {
 		t.Fatal("the budget should reset the next day")
 	}
 }
+
+func TestBudgetCountsUrgentApart(t *testing.T) {
+	m := New(2)
+	now := time.Now()
+	m.Ask("F-1", "critical", "t", "d", true, false, now)
+	m.Ask("F-2", "medium", "t", "d", false, false, now)
+	m.Ask("F-3", "medium", "t", "d", false, false, now)  // the budget is spent: waits
+	m.Ask("F-4", "critical", "t", "d", true, false, now) // urgent: asks anyway
+	if b := m.Budget(now); b.Used != 3 || b.Urgent != 2 || b.Used-b.Urgent > b.Limit {
+		t.Fatalf("budget = %+v, want 3 used, 2 urgent, the rest within the limit", b)
+	}
+}

@@ -3460,7 +3460,7 @@ views.health = {
   async render(root) {
     const hr = await api.get("/api/health");
     const st = store.state;
-    const fmt = (v) => (v >= 100 ? grouped(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(2));
+    const fmt = (v) => (Number.isInteger(v) ? grouped(v) : v >= 100 ? grouped(Math.round(v)) : v >= 10 ? v.toFixed(1) : v.toFixed(2));
     fill(root, h("div", { class: "page-body view-enter" },
       h("div", { class: "summary" },
         cell({ label: "Processing latency, p95", value: h("span", {}, hr.latency_p95_ms.toFixed(2), h("small", { text: "ms" })), note: `Median ${hr.latency_p50_ms.toFixed(2)} ms, worst ${hr.latency_max_ms.toFixed(2)} ms` }),

@@ -68,6 +68,7 @@ type Config struct {
 	Retention       time.Duration   // how long raw events are kept
 	CheckpointEvery time.Duration   // signed checkpoint interval
 	Demo            bool            // simulated workload (shown in the UI)
+	LockWait        time.Duration   // how long to wait for a previous copy to let go of the data
 	Logger          *slog.Logger
 }
 
@@ -156,11 +157,22 @@ func New(cfg Config) (*Engine, error) {
 		Assist: assist.New(cfg.Budget), Health: health.New(), started: time.Now(),
 		perKind: map[event.Kind]uint64{}}
 
+	// The evidence chain comes first: holding it means no other Palamedes
+	// is using this data folder.
 	var err error
-	if e.Journal, err = store.Open(filepath.Join(cfg.DataDir, "events"), 5000); err != nil {
+	if e.chain, err = evidence.OpenWait(cfg.DataDir, cfg.LockWait); err != nil {
 		return nil, err
 	}
-	if e.chain, err = evidence.Open(cfg.DataDir); err != nil {
+	opened := false
+	defer func() {
+		if !opened {
+			if e.Journal != nil {
+				_ = e.Journal.Close()
+			}
+			_ = e.chain.Close()
+		}
+	}()
+	if e.Journal, err = store.Open(filepath.Join(cfg.DataDir, "events"), 5000); err != nil {
 		return nil, err
 	}
 	if e.signer, err = evidence.LoadSigner(cfg.DataDir); err != nil {
@@ -170,7 +182,13 @@ func New(cfg Config) (*Engine, error) {
 		return nil, err
 	}
 	if e.base, err = baseline.Load(e.baselinePath()); err != nil {
-		return nil, err
+		// Learning again costs a week; not starting costs all protection.
+		aside, serr := platform.SetAside(e.baselinePath())
+		if serr != nil {
+			return nil, err
+		}
+		e.log.Error("the baseline was damaged; learning starts again", "err", err, "kept", aside)
+		e.base = baseline.New()
 	}
 	e.Security = security.New(e.Graph, e.base)
 	e.Actions = action.New(cfg.Mode, cfg.Executor, e.onAction)
@@ -190,6 +208,7 @@ func New(cfg Config) (*Engine, error) {
 	e.loadAllows()
 
 	e.restore()
+	opened = true
 	return e, nil
 }
 
@@ -604,6 +623,37 @@ func (e *Engine) DeleteData(includeEvidence bool) error {
 	return nil
 }
 
+// supervise runs one collector until ctx ends. A collector that stops with
+// an error (Sysmon not started yet at sign-in, the event log service
+// restarting) is reported, so its silence is a finding and data is marked
+// untrusted, and then started again: after 5 s, doubling to at most a
+// minute, and back to 5 s once it has run for a minute.
+func (e *Engine) supervise(ctx context.Context, c collect.Collector, events chan<- event.Event) {
+	const first, most = 5 * time.Second, time.Minute
+	wait := first
+	for {
+		began := time.Now()
+		err := c.Run(ctx, events)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			err = errors.New("stopped without an error")
+		}
+		e.log.Error("collector stopped; restarting", "collector", c.Name(), "err", err, "in", wait)
+		_ = e.Ingest(collect.Beat(c.Name(), time.Now(), err.Error()))
+		if time.Since(began) > most {
+			wait = first
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, most)
+	}
+}
+
 // Run starts the collectors and the timers and blocks until ctx ends.
 func (e *Engine) Run(ctx context.Context, collectors ...collect.Collector) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -616,10 +666,7 @@ func (e *Engine) Run(ctx context.Context, collectors ...collect.Collector) error
 		wg.Add(1)
 		go func(c collect.Collector) {
 			defer wg.Done()
-			if err := c.Run(ctx, events); err != nil && !errors.Is(err, context.Canceled) {
-				e.log.Error("collector stopped", "collector", c.Name(), "err", err)
-				_ = e.Ingest(collect.Beat(c.Name(), time.Now(), err.Error()))
-			}
+			e.supervise(ctx, c, events)
 		}(c)
 	}
 

@@ -72,25 +72,46 @@ Section "sysmon.txt" "Sysmon service" { Get-Service -Name Sysmon, Sysmon64 -Erro
 Section "sysmon.txt" "Newest Sysmon event" {
     Get-WinEvent -LogName "Microsoft-Windows-Sysmon/Operational" -MaxEvents 1 | Select-Object TimeCreated, Id
 }
-Section "sysmon.txt" "Event Log Readers" { Get-LocalGroupMember -Group "Event Log Readers" | Select-Object Name }
+Section "sysmon.txt" "Event Log Readers" { Get-LocalGroupMember -Group (Get-LocalGroup -SID "S-1-5-32-573") | Select-Object Name }
+Section "sysmon.txt" "Who may read the Sysmon log (channel access)" { (Get-WinEvent -ListLog "Microsoft-Windows-Sysmon/Operational").SecurityDescriptor }
+Section "sysmon.txt" "Can this account read it now?" {
+    try { $null = Get-WinEvent -LogName "Microsoft-Windows-Sysmon/Operational" -MaxEvents 1 -ErrorAction Stop; "yes" }
+    catch { "no: $($_.Exception.Message)" }
+}
+Section "sysmon.txt" "This account's groups" { whoami /user /groups /fo list }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($admin) { Section "sysmon.txt" "Sysmon configuration (sysmon -c)" { sysmon -c } }
 else { Section "sysmon.txt" "Sysmon configuration" { "Not collected: run elevated to include it." } }
 
-Section "palamedes.txt" "Executable" {
-    if (Test-Path $Exe) { Get-Item $Exe | Select-Object FullName, Length, LastWriteTime; Get-FileHash $Exe -Algorithm SHA256 | Select-Object Hash; & $Exe version }
-    else { "palamedes.exe not found at $Exe" }
+$installed = Join-Path $env:LOCALAPPDATA "Programs\Palamedes\palamedes.exe"
+foreach ($candidate in @($Exe, $installed) | Select-Object -Unique) {
+    Section "palamedes.txt" "Executable $candidate" {
+        if (Test-Path $candidate) { Get-Item $candidate | Select-Object FullName, Length, LastWriteTime; Get-FileHash $candidate -Algorithm SHA256 | Select-Object Hash; & $candidate version }
+        else { "not present" }
+    }
 }
+if (-not (Test-Path $Exe) -and (Test-Path $installed)) { $Exe = $installed }
+Section "palamedes.txt" "Listening (console 7470, setup 7471)" { Get-NetTCPConnection -State Listen -LocalPort 7470, 7471 -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, OwningProcess }
+Section "palamedes.txt" "Start menu shortcuts" { Get-ChildItem (Join-Path ([Environment]::GetFolderPath("Programs")) "Palamedes") -ErrorAction SilentlyContinue | Select-Object Name }
 Section "palamedes.txt" "Running" { Get-Process -Name palamedes -ErrorAction SilentlyContinue | Select-Object Id, StartTime, CPU, WorkingSet64 }
 Section "palamedes.txt" "Scheduled task" { Get-ScheduledTask -TaskName Palamedes -ErrorAction SilentlyContinue | Select-Object TaskName, State; Get-ScheduledTaskInfo -TaskName Palamedes -ErrorAction SilentlyContinue | Select-Object LastRunTime, LastTaskResult }
+Section "palamedes.txt" "Start at sign-in without a task (Run key)" { Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name Palamedes -ErrorAction SilentlyContinue | Select-Object Palamedes }
 Section "palamedes.txt" "Evidence chain (palamedes verify)" { if (Test-Path $Exe) { & $Exe verify --data $Data } }
 Section "palamedes.txt" "Data folder (names and sizes only)" { Get-ChildItem -Path $Data -Recurse -File -ErrorAction SilentlyContinue | Select-Object @{n="File"; e={$_.FullName.Substring($Data.Length)}}, Length, LastWriteTime }
 
 Redact (Join-Path $Data "palamedes.log")   "palamedes.log"
 Redact (Join-Path $Data "palamedes.log.1") "palamedes.log.1"
-foreach ($f in "settings.json", "allow.json") {
+Redact (Join-Path $Data "setup.log")       "setup.log"
+foreach ($f in "allow.json", "setup-state.json") {
     $src = Join-Path $Data $f
     if (Test-Path $src) { Copy-Item $src $work; $included.Add($f) }
+}
+# Slack and Teams webhook addresses work as passwords: keep only the host.
+$settings = Join-Path $Data "settings.json"
+if (Test-Path $settings) {
+    (Get-Content -Path $settings -Raw) -replace '("url":\s*"https?://[^/"]+)[^"]*"', '$1/REDACTED"' |
+        Set-Content -Path (Join-Path $work "settings.json") -Encoding UTF8
+    $included.Add("settings.json")
 }
 if ($IncludeEvidence -and (Test-Path (Join-Path $Data "evidence.log"))) {
     Copy-Item (Join-Path $Data "evidence.log") $work
@@ -103,8 +124,9 @@ if ($IncludeEvidence -and (Test-Path (Join-Path $Data "evidence.log"))) {
     "Included:",
     ($included | Sort-Object -Unique | ForEach-Object { "  $_" }),
     "",
-    "Never collected: raw events (events\), baseline.json, trends.json, evidence.key,",
-    "privacy.salt, checkpoints. Sign-in tokens in logs are replaced with REDACTED.",
+    "Never collected: raw events (events\), secrets.json (API keys and signing secrets),",
+    "baseline.json, trends.json, evidence.key, privacy.salt, checkpoints.",
+    "Sign-in tokens in logs and the paths of webhook addresses are replaced with REDACTED.",
     $(if (-not $IncludeEvidence) { "The evidence log was not included (use -IncludeEvidence)." })
 ) | Set-Content -Path (Join-Path $work "README.txt") -Encoding UTF8
 

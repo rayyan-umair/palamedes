@@ -26,6 +26,7 @@ package security
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -231,6 +232,9 @@ func (s *Engine) Analyze(e event.Event, in intent.Intent) (Assessment, *Update) 
 	}
 	originKey, origin := originOf(chain, names, e)
 	ln.Origin = origin
+	if len(dets) == 0 {
+		ln.Installed, ln.UserOpened, ln.Itself = ordinary(e, bh, chain)
+	}
 
 	if bh.Class == b.None { // a detection on an event the classifier skips
 		bh = b.Behaviour{Class: b.ProcessExec, Summary: dets[0].Reason}
@@ -239,7 +243,12 @@ func (s *Engine) Analyze(e event.Event, in intent.Intent) (Assessment, *Update) 
 		return Assessment{Behaviour: bh, Detections: dets, AllowedBy: rule}, nil
 	}
 	div := divergence.Score(in, bh, ln)
-	nov := s.base.Load().Score(e)
+	base := s.base.Load()
+	nov := base.Score(e)
+	// "Never seen before" says little on a machine Palamedes has just met,
+	// where nothing has been seen before: novelty counts in full only once
+	// the baseline has something to compare with.
+	weight := nov.Score * base.Maturity()
 
 	// Combine detections, damping contextual ones that intent explains.
 	keep := 1.0
@@ -252,7 +261,7 @@ func (s *Engine) Analyze(e event.Event, in intent.Intent) (Assessment, *Update) 
 	}
 	det := 1 - keep
 
-	terms := Terms{Intent: div.Score * (0.55 + 0.3*nov.Score), Detection: det, Novelty: 0.15 * nov.Score, Familiar: 1}
+	terms := Terms{Intent: div.Score * (0.55 + 0.3*weight), Detection: det, Novelty: 0.15 * weight, Familiar: 1}
 	if len(dets) == 0 {
 		// Familiar behaviour without any known-bad pattern is damped:
 		// something this machine does all the time is rarely news.
@@ -266,6 +275,67 @@ func (s *Engine) Analyze(e event.Event, in intent.Intent) (Assessment, *Update) 
 		return a, nil
 	}
 	return a, s.fold(e, in, a, originKey, origin, names)
+}
+
+// reCarriesScript matches command lines that give an interpreter something to
+// run, as opposed to just opening it.
+var reCarriesScript = regexp.MustCompile(`(?i)(\s[-/](c|k|command|e|ec|enc\w*|f|file|w|windowstyle)\b|https?:|javascript:|\.(ps1|js|jse|vbs|vbe|wsf|hta|bat|cmd|dll|sct)\b)`)
+
+// ordinary recognises everyday work of a Windows computer that intent alone
+// cannot explain: installed software minding its own business, a person
+// opening a program, and a program looking after its own start-up entry.
+func ordinary(e event.Event, bh b.Behaviour, chain []graph.Node) (installed, opened, itself bool) {
+	image, parent := e.Image, e.ParentImage
+	if n := len(chain); n > 0 && image == "" {
+		image = chain[n-1].Image
+	}
+	trusted := func(p string) bool { return p == "" || event.Protected(p) || event.OneDrive(p) }
+	installed = image != "" && trusted(image) && trusted(parent)
+	for _, n := range chain {
+		installed = installed && trusted(n.Image)
+	}
+	if e.Kind != event.ProcessStart && b.RunsAnything[event.ExeName(image)] {
+		installed = false // an interpreter does what it is told, wherever it is installed
+	}
+	switch e.Kind {
+	case event.ProcessStart:
+		// Interpreters started from the desktop are for UserOpened to judge:
+		// a shortcut or a downloaded script starts them exactly the same way.
+		if bh.Class == b.ScriptExec && (e.ParentName() == "explorer.exe" || b.ScriptHosts[e.ParentName()]) {
+			installed = false
+		}
+		switch e.ParentName() {
+		case "explorer.exe", "windowsterminal.exe", "openconsole.exe":
+			opened = event.Protected(image) && bh.Class == b.ScriptExec && !reCarriesScript.MatchString(e.CommandLine)
+		}
+	case event.Registry:
+		itself = detect.RegistersItself(e) ||
+			// Services are written by services.exe on somebody's behalf: fine
+			// when what they run is itself installed.
+			(e.Name() == "services.exe" && event.Protected(image) && protectedCommand(e.Value))
+	}
+	return installed, opened, itself
+}
+
+// protectedCommand reports whether a service command line runs a program
+// from a protected folder, in any of the ways Windows writes such paths.
+func protectedCommand(v string) bool {
+	v = strings.ToLower(strings.Trim(v, `" `))
+	v = strings.TrimPrefix(v, `\??\`)
+	for _, p := range []string{`%systemroot%`, `\systemroot`, `%windir%`} {
+		v = strings.Replace(v, p, `c:\windows`, 1)
+	}
+	v = strings.Replace(v, `%programfiles%`, `c:\program files`, 1)
+	if strings.HasPrefix(v, `system32\`) {
+		v = `c:\windows\` + v
+	}
+	exe := strings.TrimPrefix(v, `c:\windows\system32\`)
+	for _, host := range []string{"cmd", "powershell", "rundll32", "mshta", "regsvr32", "wscript", "cscript", `windowspowershell\`} {
+		if strings.HasPrefix(exe, host) {
+			return false // the interpreter is installed; what it runs may not be
+		}
+	}
+	return event.Protected(v)
 }
 
 // fold creates or extends the finding for an origin.

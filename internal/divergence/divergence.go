@@ -48,6 +48,18 @@ type Lineage struct {
 	Parent     string // executable name of the direct parent
 	Origin     string // user-facing origin (first non-system ancestor)
 	Background bool   // the chain is rooted in services, not the user session
+
+	// The next three relax the score for ordinary work. The caller sets them
+	// only for events that no detection rule matched.
+	Installed  bool // every known program in the chain is where only administrators can install
+	UserOpened bool // the person just opened it: from the desktop or a terminal, with nothing to run in the command
+	Itself     bool // an installed program manages its own start-up entry or service
+}
+
+// installedFloor is how well routine work of installed software is explained
+// by its being installed, whatever the person is doing at the moment.
+var installedFloor = map[b.Class]float64{
+	b.ProcessExec: .8, b.NetworkOut: .8, b.FileDrop: .75, b.Install: .75, b.ScriptExec: .65,
 }
 
 // compat[activity][behaviour] is how well an activity explains a behaviour,
@@ -145,6 +157,18 @@ func Score(in intent.Intent, bh b.Behaviour, ln Lineage) Result {
 			best = 0.8
 			r.Reasons = append(r.Reasons, ln.Self+" is Windows' own installer running as a service")
 		}
+	}
+	if f := installedFloor[bh.Class]; ln.Installed && !b.UserLaunchers[ln.Parent] && f > best {
+		best = f
+		r.Reasons = append(r.Reasons, "routine work of software installed on this computer")
+	}
+	if ln.UserOpened && best < 0.85 {
+		best = 0.85
+		r.Reasons = append(r.Reasons, "opened by hand a moment ago")
+	}
+	if ln.Itself && best < 0.8 {
+		best = 0.8
+		r.Reasons = append(r.Reasons, ln.Self+" is installed software managing its own start-up")
 	}
 	// The application the user is working in (or a helper it started) doing
 	// ordinary work: opening connections, launching helpers. Script hosts

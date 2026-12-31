@@ -158,3 +158,41 @@ func TestFindURLReadsOnlyNewLines(t *testing.T) {
 		t.Fatalf("findURL = %q", u)
 	}
 }
+
+func TestConsoleLinkFormats(t *testing.T) {
+	for line, want := range map[string]string{
+		`time=2026-12-30T16:12:25.614-05:00 level=INFO msg="dashboard ready" url="http://127.0.0.1:7470/?token=5e12ab"`: "http://127.0.0.1:7470/?token=5e12ab",
+		`t level=INFO msg="dashboard ready" url=http://127.0.0.1:7470/?token=ab12 extra=1`:                              "http://127.0.0.1:7470/?token=ab12",
+		`t level=INFO msg="dashboard ready" url="http://evil.example/?token=1"`:                                         "",
+		`t level=INFO msg="collector stopped" url="http://127.0.0.1:7470/?token=1"`:                                     "",
+	} {
+		if got := consoleLink(line); got != want {
+			t.Errorf("consoleLink(%q) = %q, want %q", line, got, want)
+		}
+	}
+}
+
+func TestFindURLAfterRotation(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "palamedes.log")
+	line := `t level=INFO msg="dashboard ready" url=http://127.0.0.1:7470/?token=fresh` + "\n"
+	if err := os.WriteFile(log, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A mark beyond the end means the file was rotated after it was taken.
+	if u := findURL(log, 1<<20); u != "http://127.0.0.1:7470/?token=fresh" {
+		t.Fatalf("after rotation findURL = %q", u)
+	}
+	if u := ConsoleURL(log); u != "http://127.0.0.1:7470/?token=fresh" {
+		t.Fatalf("ConsoleURL = %q", u)
+	}
+}
+
+func TestAdminReportNeverOverwrites(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "report.json")
+	if err := os.WriteFile(out, []byte("precious"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunAdmin(context.Background(), &Simulator{}, "user", out); err == nil {
+		t.Fatal("the administrator step overwrote an existing file")
+	}
+}

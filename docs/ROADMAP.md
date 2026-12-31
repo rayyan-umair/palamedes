@@ -14,7 +14,7 @@ compiled for Windows, not yet run on a real Windows 11 machine · **open** = not
 
 | Milestone | Status | In this build | Left to do |
 | --- | --- | --- | --- |
-| M1 Collector, baseline, harness | **built / done** | Sysmon collector (wevtapi, IDs 1 3 5 10 11 12 13 22), foreground/input collector, schema v1, journal, baseline with 7-day stability, evaluation harness | Run `palamedes run` on Windows 11 for 24 h within the performance budget; measure CPU, memory, disk |
+| M1 Collector, baseline, harness | **built / done** | Sysmon collector (wevtapi, IDs 1 3 5 10 11 13 22), foreground/input collector, schema v1, journal, baseline with 7-day stability, evaluation harness | Run `palamedes run` on Windows 11 for 24 h within the performance budget; measure CPU, memory, disk |
 | M2 Context Graph | **done** | Entities and relations, ancestry and one-call `Trace`, rebuilt from 24 h of events | Persist the graph (today it is rebuilt from the journal) |
 | M3 Intent Engine v1 | **done** | Rules on category, input recency, dwell, recent activity and declared tasks; confidence and reasons | Learned model (ADR 0004), scored in pure Go |
 | M4 Divergence detection | **done** | Compatibility table, lineage, damping; 20 scenarios, 10/10 and 0/10 | Atomic Red Team in the lab VM; 7 days of real use |

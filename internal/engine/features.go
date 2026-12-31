@@ -344,7 +344,9 @@ func (e *Engine) SelfHealth() HealthReport {
 	add("CPU", cpu, 2, "% of one core")
 	add("Memory", float64(ms.Sys)/(1<<20), 250, "MB")
 	add("Disk growth", h.DiskPerDay*30/(1<<20), 1024, "MB per 30 days")
-	add("Interruptions today", float64(b.Used), 3, "questions")
+	// High and critical findings always ask, so they cannot break the
+	// budget; what the budget limits is every other interruption.
+	add("Interruptions today", float64(b.Used-b.Urgent), float64(b.Limit), "questions, not counting urgent ones")
 	add("Processing latency (p95)", h.LatencyP95, 10000, "ms")
 	return h
 }

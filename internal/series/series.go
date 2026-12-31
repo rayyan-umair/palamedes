@@ -25,10 +25,11 @@ package series
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 	"time"
+
+	"palamedes/internal/platform"
 )
 
 // Bounds.
@@ -235,14 +236,7 @@ func (r *Recorder) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return platform.WriteFile(path, data)
 }
 
 // Load reads a recorder saved by Save; a missing or unreadable file yields
@@ -250,7 +244,9 @@ func (r *Recorder) Save(path string) error {
 func Load(path string) *Recorder {
 	r := New()
 	if data, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(data, r)
+		if json.Unmarshal(data, r) != nil {
+			r = New() // damaged: trends start again rather than half-loaded
+		}
 	}
 	if n := len(r.Minutes); n > 0 {
 		r.posture, r.class, r.idle = r.Minutes[n-1].Posture, r.Minutes[n-1].Class, r.Minutes[n-1].Idle

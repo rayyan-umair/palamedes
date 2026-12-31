@@ -11,8 +11,10 @@
 
 # Testing on a Windows 11 machine
 
-Run these on a **test VM, never on a computer you depend on**. Take a VMware snapshot named
-`clean-palamedes` after setup (T1 to T3) and revert to it whenever a test leaves the machine changed.
+Run these on a **test VM, never on a computer you depend on**. Keep two VMware snapshots:
+`clean-windows` (updated Windows 11 with VMware Tools, nothing Palamedes) for the setup tests, and
+`palamedes-installed` (taken after W1 to W9 pass) for everything else. Revert whenever a test leaves
+the machine changed.
 Every live test uses a harmless stand-in (Notepad, a public web page, a printed message) and says how
 to undo it. Record each result in a **Test report** issue on GitHub (the form asks for exactly these
 fields), with `scripts\collect-diagnostics.ps1` attached when something fails.
@@ -31,8 +33,8 @@ Revert to a snapshot taken **before** anything Palamedes was installed, so the w
 | W3 | Administrator step | **Fix with approval**, approve the UAC prompt | All five checks turn green without signing out. Declining the prompt instead shows "the administrator prompt was declined; nothing was changed" |
 | W4 | AI test, local and remote | Choose Ollama (not installed) and **Test connection**; then OpenAI-compatible with a wrong key | Both fail with a clear message; Continue on a remote provider without consent is refused |
 | W5 | Alert test | Add a Webhook to `https://webhook.site/<your id>` with a secret; **Send test alert** | "Delivered"; webhook.site shows the JSON and an `X-Palamedes-Signature` header |
-| W6 | Apply | Review, then **Apply** | Every step turns green; **Open the console** works; `%LOCALAPPDATA%\Programs\Palamedes\palamedes.exe` exists; Task Scheduler has **Palamedes** |
-| W7 | Start at sign-in | Sign out and back in; wait one minute | No window appears; the log has a new `dashboard ready` line; the console link from it works |
+| W6 | Apply | Review, then **Apply** | Every step turns green; **Open the console** works; `%LOCALAPPDATA%\Programs\Palamedes\palamedes.exe` exists; Task Scheduler has **Palamedes**; the Start menu has **Palamedes** and **Palamedes Setup** |
+| W7 | Start at sign-in | Sign out and back in; wait one minute; then **Start → Palamedes** | No window appears at sign-in; the shortcut opens the console without asking you to sign in |
 | W8 | Run again | Double-click `bin\palamedes.exe` again, change the mode, Apply | The welcome page says it is already set up; the running copy is stopped cleanly and restarted with the new mode; keys show as "Saved" |
 | W9 | Secrets stay sealed | Open `%LOCALAPPDATA%\Palamedes\settings.json` and `secrets.json` in Notepad | No key or secret appears in either in plain text |
 
@@ -41,15 +43,22 @@ Revert to a snapshot taken **before** anything Palamedes was installed, so the w
 | ID | Test | Steps | Pass when |
 | --- | --- | --- | --- |
 | T1 | Sysmon ready | Admin: `.\scripts\enable-sysmon.ps1`. Then `Get-WinEvent -LogName Microsoft-Windows-Sysmon/Operational -MaxEvents 3` (not admin) | Three recent events print with no "access denied" |
-| T2 | First run | `.\bin\palamedes.exe run` | The console opens in the browser; the status bar shows `sysmon reporting` and **Data trusted yes** within 30 s |
+| T2 | First run | `.\bin\palamedes.exe run` (after the wizard: `.\bin\palamedes.exe stop` first) | The console opens in the browser; the status bar shows `sysmon reporting` and **Data trusted yes** within 30 s |
 | T3 | Baseline starts | Leave it running 30 min while you use the VM normally | Baseline page shows behaviours learned rising; no medium or higher findings |
 
 ## Live detections (harmless stand-ins)
 
+**Automated:** with Palamedes running, `.\scripts\test-live.ps1` runs L1 to L5 and L7 in a normal
+terminal (L6 separately, from **Terminal (Admin)**: `.\scripts\test-live.ps1 -Tests L6`). For each
+test it puts Notepad in front (leave the mouse and keyboard alone while it runs), starts the stand-in through Explorer so it is a program of its own,
+waits for the finding, undoes the change, and writes a report to the Desktop to paste into the
+**Test report** form. The table below is the same tests by hand.
+
 Run each from a normal PowerShell window unless marked Admin. Wait up to 10 s, then check Findings.
 Palamedes weighs every action against what you appear to be doing, so the *same* action can rightly
-score lower while a terminal is in front. Expected severities are for the action done right after
-working in Notepad or a browser.
+score lower while a terminal is in front. Expected results are for the action done right after
+working in Notepad or a browser. On a new VM, `test-live.ps1` should give high or critical for L1 to
+L6 and a lower score for L7 than for L4.
 
 | ID | Rule | Do this | Pass when | Undo |
 | --- | --- | --- | --- | --- |
@@ -57,7 +66,7 @@ working in Notepad or a browser.
 | L2 | PAL-D004 download with a built-in tool | `certutil -urlcache -split -f https://example.com "$env:PUBLIC\palamedes-test.html"` | A finding naming T1105 (Defender may also warn: expected) | `Remove-Item "$env:PUBLIC\palamedes-test.html"; certutil -urlcache * delete` |
 | L3 | PAL-D007 Run key | `reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v PalamedesTest /d C:\Windows\System32\notepad.exe /f` | A finding naming T1547.001 | `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v PalamedesTest /f` |
 | L4 | PAL-D008 scheduled task | `schtasks /create /tn PalamedesTest /tr notepad.exe /sc once /st 23:59 /f` | A finding naming T1053.005 | `schtasks /delete /tn PalamedesTest /f` |
-| L5 | PAL-D011 discovery burst | Within one minute: `whoami /all; ipconfig /all; systeminfo; net user; tasklist; hostname` | A low finding, or none while the terminal is in front (both pass: note which) | none |
+| L5 | PAL-D011 discovery burst | Within one minute: `whoami /all; ipconfig /all; systeminfo; net user; tasklist; hostname` | By the script (Notepad in front): a finding naming T1082. By hand, with the terminal in front: a low finding or none also passes (note which) | none |
 | L6 | PAL-D010 event log cleared (intrinsic) | Admin: `wevtutil cl "Windows PowerShell"` | A **critical** finding naming T1070.001, an interrupting question, and (Assist or Execute) proposed containment | none (that log was test data) |
 | L7 | Intent works | Declare "System administration" on the Overview, then repeat L4 | Lower score than in L4, or no finding | as L4 |
 | L8 | A normal day | Use the VM 1 to 2 hours: browse, edit documents, install an app with `winget install 7zip.7zip` after declaring "Installing software" | **No** medium or higher findings | `winget uninstall 7zip.7zip` |
@@ -70,13 +79,14 @@ destroys restore points.
 
 | ID | Test | Steps | Pass when |
 | --- | --- | --- | --- |
-| F1 | Sensor silenced | Admin: `sc.exe stop Sysmon64` (if the service is named `Sysmon`, use that) | A critical finding naming T1562.001, and within 30 s a red banner and **Data trusted no**. Then `Start-Service Sysmon64`: the banner clears |
+| F1 | Sensor silenced | Admin: `Get-Service Sysmon*` shows the name (built-in: `Sysmon`), then `sc.exe stop Sysmon`. If Windows refuses to stop it, use `sysmon -u` instead | A critical finding naming T1562.001, and within 30 s a red banner and **Data trusted no**. Then `Start-Service Sysmon` (after `sysmon -u`: run the wizard's **Fix with approval** again): the banner clears within a minute |
 | R1 | Suspend (T2) | Switch the mode to Execute. Click into Notepad, then run `powershell -NoProfile -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAnAFAAYQBsAGEAbQBlAGQAZQBzACAAdABlAHMAdAA6ACAAaABhAHIAbQBsAGUAcwBzACwAIAB3AGEAaQB0AHMAIAA1ACAAbQBpAG4AdQB0AGUAcwAnADsAIABTAHQAYQByAHQALQBTAGwAZQBlAHAAIAAtAFMAZQBjAG8AbgBkAHMAIAAzADAAMAA=` (a harmless message, then it waits 5 minutes). On the finding's Response tab, approve **Suspend powershell.exe** | The action shows Verified and the window stops responding; Undo resumes it. If no suspend is proposed (the finding scored below high), record the score and move on |
-| R2 | Isolate (T3) | Run Palamedes from an **Admin** terminal in Execute mode; trigger L6; approve **Isolate this computer** by typing `CONFIRM` | Web browsing fails; Undo restores it. Revert to the snapshot if it does not |
-| P1 | Start at sign-in | `.\scripts\install-startup.ps1 -Mode assist`, restart the VM, sign in | `Get-Process palamedes` shows it; `Select-String "$env:LOCALAPPDATA\Palamedes\palamedes.log" -Pattern "dashboard ready" \| Select-Object -Last 1` gives a working link; earlier findings are still listed |
+| R2 | Isolate (T3) | `.\bin\palamedes.exe stop`, then from an **Admin** terminal `.\bin\palamedes.exe run --mode execute` (the firewall needs administrator rights); trigger L6 from a second Admin terminal; approve **Isolate this computer** by typing `CONFIRM` | Web browsing fails; Undo restores it. Revert to the snapshot if it does not. Afterwards stop it with Ctrl+C and use **Start → Palamedes** |
+| P1 | Start at sign-in | Set up with the wizard (without it: `.\scripts\install-startup.ps1 -Mode assist`), restart the VM, sign in | `Get-Process palamedes` shows it; `.\bin\palamedes.exe open` opens the console; earlier findings are still listed |
 | P2 | Evidence intact | `.\bin\palamedes.exe verify` | `chain verified` with no broken record |
-| P3 | Upgrade | Stop Palamedes, replace the folder with a newer release, start it | Same findings, baseline and settings; `verify` still passes |
-| P4 | Uninstall | `.\scripts\install-startup.ps1 -Uninstall`; delete the folder and `%LOCALAPPDATA%\Palamedes` | No task, no process, no data left |
+| P2b | Power loss | In VMware: **VM → Power → Power Off** (not Shut Down Guest) while Palamedes runs; start the VM and sign in | Palamedes starts, `palamedes.exe verify` passes, earlier findings are listed |
+| P3 | Upgrade | Unzip a newer release elsewhere, double-click its `bin\palamedes.exe` and Apply | Same findings, baseline and settings; `verify` still passes |
+| P4 | Uninstall | From the unzipped folder: `.\bin\palamedes.exe uninstall`, type `yes` | No task, no process, no Start menu entries; `%LOCALAPPDATA%\Programs\Palamedes` and `%LOCALAPPDATA%\Palamedes` are gone. Sysmon stays on: it belongs to Windows |
 
 ## Performance (after at least one hour)
 

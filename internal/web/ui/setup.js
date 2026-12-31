@@ -119,7 +119,8 @@ pages.welcome = () => {
     ...head("Palamedes setup", "Set up Palamedes on this computer",
       "Palamedes watches what programs do and asks whether it matches what you were doing. This wizard sets it up in a few minutes: no scripts, no terminal."),
     c.configured && h("div", { class: "su-section" }, note("ok", "check", h("b", { text: "Palamedes is already set up here." }),
-      ` ${c.settings.setup_completed && !c.settings.setup_completed.startsWith("0001") ? `Last set up ${new Date(c.settings.setup_completed).toLocaleString()}. ` : ""}Your current choices are filled in: change what you need and apply again.`)),
+      ` ${c.settings.setup_completed && !c.settings.setup_completed.startsWith("0001") ? `Last set up ${new Date(c.settings.setup_completed).toLocaleString()}. ` : ""}Your current choices are filled in: change what you need and apply again.`,
+      c.running && h("div", { class: "row su-open" }, h("button", { class: "btn sm", type: "button", onClick: openConsole }, icon("external"), "Open the console instead")))),
     h("div", { class: "su-flow" },
       h("div", {}, h("span", { class: "su-flow-n", text: "1" }), h("b", { text: "Check this computer" }), h("span", { text: "Windows, the Sysmon sensor and permission to read its log. One Windows approval fixes what is missing." })),
       h("div", {}, h("span", { class: "su-flow-n", text: "2" }), h("b", { text: "Make your choices" }), h("span", { text: "Your organization, how Palamedes protects, and, if you want them, AI summaries and alerts to your team." })),
@@ -137,6 +138,16 @@ pages.welcome = () => {
       " This computer is not running Windows, so the system check and system changes are simulated. Settings, keys and alert tests are real.")),
   ];
 };
+
+/** openConsole opens the running console in this tab and closes the wizard. */
+async function openConsole() {
+  try {
+    const { url } = await api.get("/api/setup/console");
+    if (!url) { toast("Palamedes is not running", "Apply your settings to start it.", "medium"); return; }
+    await finish(false);
+    location.href = url;
+  } catch (e) { toast("Could not open the console", e.message, "critical"); }
+}
 
 pages.check = () => {
   const list = h("div", { class: "su-checks", id: "su-checks" });
@@ -341,7 +352,7 @@ pages.apply = () => {
       h("h2", { text: p.sign_out ? "Almost done: sign out once" : p.url ? "Palamedes is running" : "Setup is complete" }),
       h("p", { text: p.sign_out
         ? "Windows applies the new log permission at your next sign-in. Palamedes starts then by itself, and its console link is written to the log in your data folder."
-        : p.url ? "It now watches this computer and will ask when something looks unlike you. The console opens in this browser." : "Your settings are saved. Start Palamedes from the Start menu task or run palamedes.exe run." }),
+        : p.url ? "It now watches this computer and will ask when something looks unlike you. The console opens in this browser." : "Your settings are saved. Open Palamedes from the Start menu (Palamedes) when you want it running." }),
       opened)));
   };
   return [...head("Step 8", "Applying your choices", "Keep this page open until setup finishes."), h("div", { class: "su-section" }, list, out)];

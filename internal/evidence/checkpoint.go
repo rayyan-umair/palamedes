@@ -181,17 +181,27 @@ func (c *Chain) VerifyAnchored(cps []Checkpoint, pinned string) Report {
 	if !rep.OK {
 		return rep
 	}
+	// One pass over the log for all of them.
+	at := make(map[uint64]string, len(cps))
+	for _, cp := range cps {
+		at[cp.Seq] = ""
+	}
+	_ = c.Each(func(r Record) {
+		if _, ok := at[r.Seq]; ok {
+			at[r.Seq] = r.Hash
+		}
+	})
 	for _, cp := range cps {
 		if err := VerifySignature(cp, pinned); err != nil {
 			rep.OK, rep.BrokenAt, rep.Reason = false, cp.Seq, err.Error()
 			return rep
 		}
-		r, ok := c.Find(cp.Seq)
-		if !ok {
+		hash := at[cp.Seq]
+		if hash == "" {
 			rep.OK, rep.BrokenAt, rep.Reason = false, cp.Seq, "anchored record is missing from the chain (chain truncated)"
 			return rep
 		}
-		if r.Hash != cp.Head {
+		if hash != cp.Head {
 			rep.OK, rep.BrokenAt, rep.Reason = false, cp.Seq, "chain head differs from the anchored checkpoint (chain rebuilt)"
 			return rep
 		}

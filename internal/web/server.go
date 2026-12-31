@@ -79,7 +79,7 @@ func newGate(addr, what string) (gate, error) {
 }
 
 // URL is the one-time sign-in link.
-func (g gate) URL() string { return "http://" + g.addr + "/?token=" + g.token }
+func (s gate) URL() string { return "http://" + s.addr + "/?token=" + s.token }
 
 // Server is the dashboard HTTP server.
 type Server struct {
@@ -122,7 +122,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 func Listen(addr string) (net.Listener, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("cannot listen on %s (is Palamedes already running?): %w", addr, err)
+		return nil, fmt.Errorf("cannot listen on %s (is Palamedes already running? `palamedes open` opens its console): %w", addr, err)
 	}
 	return ln, nil
 }
@@ -131,6 +131,9 @@ func Listen(addr string) (net.Listener, error) {
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error { return serveUntil(ctx, s.srv, ln) }
 
 func serveUntil(ctx context.Context, srv *http.Server, ln net.Listener) error {
+	// Requests end with ctx too: an open event stream would otherwise hold
+	// the shutdown until its timeout.
+	srv.BaseContext = func(net.Listener) context.Context { return ctx }
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)

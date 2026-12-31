@@ -33,7 +33,7 @@ const FileName = "secrets.json"
 // MaxLen bounds one secret (API keys are well under 1 KB).
 const MaxLen = 4096
 
-// Well-known names.
+// AIKey is the name of the AI provider's API key.
 const AIKey = "ai.key"
 
 // DestinationSecret is the name of a destination's signing secret.
@@ -56,8 +56,13 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(data, &s.vals); err != nil {
-		return nil, errors.New("secrets.json is damaged; set the keys again")
+	if err := json.Unmarshal(data, &s.vals); err != nil || s.vals == nil {
+		// Damaged: start empty, so the keys show as not set and can be
+		// entered again, rather than keeping Palamedes from starting.
+		if _, err := platform.SetAside(s.path); err != nil {
+			return nil, err
+		}
+		s.vals = map[string]string{}
 	}
 	return s, nil
 }
@@ -144,12 +149,5 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return platform.WriteFile(s.path, data)
 }

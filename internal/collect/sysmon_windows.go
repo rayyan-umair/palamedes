@@ -6,8 +6,12 @@
 //                (Microsoft-Windows-Sysmon/Operational) through the Windows
 //                Event Log API in wevtapi.dll, polling once a second for
 //                records newer than the last one seen, and normalizes event
-//                IDs 1, 3, 5, 10, 11, 12, 13 and 22 into schema v1. It starts
-//                at the newest record (no history replay) and reports a clear,
+//                IDs 1, 3, 5, 10, 11, 13 and 22 into schema v1 (parsing is
+//                in sysmon_parse.go). It starts at the newest record (no
+//                history replay), picks up where it was after a restart of
+//                the sensor, follows the log when it is cleared, leaves out
+//                Palamedes' own work, watches the Sysmon service
+//                through the Service Control Manager, and reports a clear,
 //                actionable error when Sysmon is missing or access is denied.
 //  Author:       Rayyan Umair
 //  Copyright:    © 2026 Rayyan Umair. All rights reserved.
@@ -19,17 +23,18 @@ package collect
 
 import (
 	"context"
-	"encoding/xml"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"os/exec"
-	"strconv"
-	"strings"
+	"io"
+	"os"
 	"syscall"
 	"time"
 	"unsafe"
 
 	"palamedes/internal/event"
+	"palamedes/internal/platform"
 )
 
 // SysmonChannel is the event channel of built-in and standalone Sysmon.
@@ -45,9 +50,9 @@ var (
 
 const (
 	evtQueryChannelPath      = 0x1
-	evtQueryForwardDirection = 0x100
 	evtQueryReverseDirection = 0x200
 	evtRenderEventXML        = 1
+	infinite                 = 0xFFFFFFFF
 
 	errNoMoreItems        syscall.Errno = 259
 	errInsufficientBuffer syscall.Errno = 122
@@ -60,10 +65,29 @@ const (
 type Sysmon struct {
 	Channel string
 	last    uint64 // newest EventRecordID processed
+	placed  bool   // last is set: a restarted collector resumes there
+	self    *selfTree
 }
 
 // NewSysmon returns a collector for the standard Sysmon channel.
-func NewSysmon() *Sysmon { return &Sysmon{Channel: SysmonChannel} }
+func NewSysmon() *Sysmon {
+	exe, _ := os.Executable()
+	return &Sysmon{Channel: SysmonChannel, self: newSelfTree(os.Getpid(), exe, fileSHA256(exe))}
+}
+
+// fileSHA256 returns the hex SHA-256 of a file, or "" if it cannot be read.
+func fileSHA256(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
 
 // Name implements Collector.
 func (s *Sysmon) Name() string { return "sysmon" }
@@ -73,11 +97,13 @@ func (s *Sysmon) Heartbeat() time.Duration { return 5 * time.Second }
 
 // Run implements Collector.
 func (s *Sysmon) Run(ctx context.Context, out chan<- event.Event) error {
-	newest, err := s.newestRecord()
-	if err != nil {
-		return explain(err)
+	if !s.placed {
+		newest, err := s.newestRecord()
+		if err != nil {
+			return explain(err)
+		}
+		s.last, s.placed = newest, true
 	}
-	s.last = newest
 
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -96,7 +122,7 @@ func (s *Sysmon) Run(ctx context.Context, out chan<- event.Event) error {
 			// the collector would keep beating while seeing nothing. Fail
 			// closed by checking the service itself every 30 seconds.
 			if !now.Before(nextSvc) {
-				svcDetail = serviceProblem()
+				_, svcDetail = platform.SysmonService()
 				nextSvc = now.Add(30 * time.Second)
 			}
 			if detail == "" {
@@ -123,8 +149,8 @@ func (s *Sysmon) newestRecord() (uint64, error) {
 	if err != nil || len(xmls) == 0 {
 		return 0, err
 	}
-	var x sysmonXML
-	if err := xml.Unmarshal([]byte(xmls[0]), &x); err != nil {
+	x, err := parseRecord(xmls[0])
+	if err != nil {
 		return 0, err
 	}
 	return x.System.RecordID, nil
@@ -132,128 +158,28 @@ func (s *Sysmon) newestRecord() (uint64, error) {
 
 // poll reads every record newer than s.last and emits normalized events.
 func (s *Sysmon) poll(ctx context.Context, out chan<- event.Event) error {
-	q := fmt.Sprintf("*[System[EventRecordID > %d]]", s.last)
-	h, err := evtQuery(s.Channel, q, evtQueryChannelPath|evtQueryForwardDirection)
+	h, err := evtQuery(s.Channel, "*", evtQueryChannelPath|evtQueryReverseDirection)
 	if err != nil {
 		return err
 	}
 	defer evtClose(h)
-	for {
-		xmls, err := evtNext(h, 64)
-		if err != nil {
-			return err
-		}
-		if len(xmls) == 0 {
-			return nil
-		}
-		for _, raw := range xmls {
-			var x sysmonXML
-			if err := xml.Unmarshal([]byte(raw), &x); err != nil {
-				continue
-			}
-			if x.System.RecordID > s.last {
-				s.last = x.System.RecordID
-			}
-			if e, ok := normalize(x); ok {
-				if !send(ctx, out, e) {
-					return ctx.Err()
-				}
-			}
-		}
-	}
-}
-
-// sysmonXML is the subset of the rendered event XML Palamedes reads.
-type sysmonXML struct {
-	System struct {
-		EventID  int    `xml:"EventID"`
-		RecordID uint64 `xml:"EventRecordID"`
-		Computer string `xml:"Computer"`
-	} `xml:"System"`
-	Data []struct {
-		Name  string `xml:"Name,attr"`
-		Value string `xml:",chardata"`
-	} `xml:"EventData>Data"`
-}
-
-// fields returns the event's data values by name. Sysmon writes "-" for
-// values it does not know (a host name it never resolved, a user it could
-// not look up); those become empty strings, which the schema means as unknown.
-func (x sysmonXML) fields() map[string]string {
-	m := make(map[string]string, len(x.Data))
-	for _, d := range x.Data {
-		v := strings.TrimSpace(d.Value)
-		if v == "-" {
-			v = ""
-		}
-		m[d.Name] = v
-	}
-	return m
-}
-
-// normalize maps one Sysmon record to schema v1.
-func normalize(x sysmonXML) (event.Event, bool) {
-	f := x.fields()
-	t, err := time.Parse("2006-01-02 15:04:05.000", f["UtcTime"])
+	recs, newest, skipped, err := newer(func() ([]string, error) { return evtNext(h, 32) }, s.last)
 	if err != nil {
-		t = time.Now().UTC()
+		return err
 	}
-	e := event.Event{Time: t, Source: "sysmon", Host: x.System.Computer, User: f["User"],
-		Key: f["ProcessGuid"], PID: atoi(f["ProcessId"]), Image: f["Image"]}
-	switch x.System.EventID {
-	case 1:
-		e.Kind = event.ProcessStart
-		e.CommandLine, e.Integrity = f["CommandLine"], f["IntegrityLevel"]
-		e.ParentKey, e.PPID, e.ParentImage = f["ParentProcessGuid"], atoi(f["ParentProcessId"]), f["ParentImage"]
-	case 3:
-		if !strings.EqualFold(f["Initiated"], "true") {
-			return e, false // inbound connections are not behaviour of this host's processes
+	for _, x := range recs {
+		if e, ok := normalize(x); ok && !s.self.own(e, x.hashes()) {
+			if !send(ctx, out, e) {
+				return ctx.Err()
+			}
 		}
-		e.Kind = event.Network
-		e.DestIP, e.DestHost, e.DestPort, e.Protocol = f["DestinationIp"], f["DestinationHostname"], atoi(f["DestinationPort"]), f["Protocol"]
-	case 5:
-		e.Kind = event.ProcessEnd
-	case 10:
-		e.Kind = event.ProcessOpen
-		e.Key, e.PID, e.Image = f["SourceProcessGUID"], atoi(f["SourceProcessId"]), f["SourceImage"]
-		e.TargetKey, e.TargetImage, e.Access = f["TargetProcessGUID"], f["TargetImage"], f["GrantedAccess"]
-	case 11:
-		e.Kind = event.FileCreate
-		e.Path = f["TargetFilename"]
-	case 12, 13:
-		e.Kind = event.Registry
-		e.Path = f["TargetObject"]
-		if v := f["Details"]; len(v) > 256 {
-			e.Value = v[:256]
-		} else {
-			e.Value = v
-		}
-	case 22:
-		e.Kind = event.DNS
-		e.DestHost = f["QueryName"]
-	default:
-		return e, false
+		s.last = x.System.RecordID
 	}
-	return e, e.Validate() == nil
-}
-
-// serviceProblem returns "" when a Sysmon service is running, otherwise a
-// description of what is wrong. Built-in and standalone Sysmon register as
-// Sysmon64 or Sysmon.
-func serviceProblem() string {
-	for _, name := range []string{"Sysmon64", "Sysmon"} {
-		cmd := exec.Command("sc.exe", "query", name)
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-		out, err := cmd.Output()
-		if err != nil {
-			continue // 1060: no such service; try the other name
-		}
-		if strings.Contains(string(out), "RUNNING") {
-			return ""
-		}
-		return "the " + name + " service is not running"
+	s.last = newest
+	if skipped {
+		return fmt.Errorf("fell more than %d records behind; the oldest of them were not read", maxCatchUp)
 	}
-	return "no Sysmon service is installed"
+	return nil
 }
 
 // explain turns Event Log API errors into actionable messages.
@@ -262,9 +188,9 @@ func explain(err error) error {
 	if errors.As(err, &errno) {
 		switch errno {
 		case errEvtChannelNotFound:
-			return errors.New("Sysmon is not enabled: run scripts\\enable-sysmon.ps1 as administrator")
+			return errors.New("Sysmon is not turned on: run `palamedes setup` (or scripts\\enable-sysmon.ps1 as administrator)")
 		case errAccessDenied:
-			return errors.New("access to the Sysmon log was denied: add your account to the 'Event Log Readers' group or run as administrator")
+			return errors.New("this account may not read the Sysmon log: run `palamedes setup` and use Fix with approval (or scripts\\enable-sysmon.ps1)")
 		case errEvtInvalidQuery:
 			return errors.New("the Sysmon query was rejected by the Event Log service")
 		}
@@ -294,7 +220,10 @@ func evtQuery(channel, query string, flags uint32) (uintptr, error) {
 func evtNext(results uintptr, n int) ([]string, error) {
 	handles := make([]uintptr, n)
 	var returned uint32
-	r, _, err := procEvtNext.Call(results, uintptr(n), uintptr(unsafe.Pointer(&handles[0])), 0, 0, uintptr(unsafe.Pointer(&returned)))
+	// The timeout only matters for subscriptions; a query's results are
+	// finite, so INFINITE returns as soon as they are read (as Microsoft's
+	// samples do), where 0 can fail with ERROR_TIMEOUT on a busy log.
+	r, _, err := procEvtNext.Call(results, uintptr(n), uintptr(unsafe.Pointer(&handles[0])), infinite, 0, uintptr(unsafe.Pointer(&returned)))
 	if r == 0 {
 		if errors.Is(err, errNoMoreItems) {
 			return nil, nil
@@ -330,8 +259,3 @@ func evtRenderXML(h uintptr) (string, error) {
 }
 
 func evtClose(h uintptr) { procEvtClose.Call(h) }
-
-func atoi(s string) int {
-	n, _ := strconv.Atoi(strings.TrimSpace(s))
-	return n
-}

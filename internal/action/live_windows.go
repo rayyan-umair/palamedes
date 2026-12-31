@@ -31,6 +31,8 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"palamedes/internal/platform"
 )
 
 var (
@@ -159,7 +161,7 @@ func netsh(args ...string) error {
 }
 
 func netshOutput(args ...string) (string, error) {
-	cmd := exec.Command("netsh", args...)
+	cmd := exec.Command(platform.System32("netsh.exe"), args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	out, err := cmd.CombinedOutput()
 	if err != nil {

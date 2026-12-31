@@ -37,6 +37,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -45,10 +46,12 @@ import (
 	"unsafe"
 
 	"palamedes/configs"
+	"palamedes/internal/platform"
 )
 
 const (
 	taskName       = "Palamedes"
+	runKey         = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 	consoleAddr    = "127.0.0.1:7470"
 	sysmonChannel  = "Microsoft-Windows-Sysmon/Operational"
 	logReadersSID  = "S-1-5-32-573"
@@ -87,7 +90,7 @@ func (Windows) Computer() string { return os.Getenv("COMPUTERNAME") }
 
 // hidden runs a console tool without a window and returns its output.
 func hidden(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, platform.System32(name+".exe"), args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -122,7 +125,7 @@ func (w Windows) Checks(ctx context.Context, st State) []Check {
 		cs = append(cs, Check{ID: "windows", Title: "Windows 11", State: Fail, Detail: fmt.Sprintf("Build %d is not Windows 11", b)})
 	}
 
-	if svc := sysmonService(ctx); svc != "" {
+	if svc, _ := platform.SysmonService(); svc != "" {
 		cs = append(cs, Check{ID: "sysmon", Title: "Sysmon sensor", State: OK, Detail: "The " + svc + " service is running"})
 	} else {
 		cs = append(cs, Check{ID: "sysmon", Title: "Sysmon sensor", State: Fail, Detail: "Sysmon is not running. Setup turns on the version built into Windows", Fix: FixAdmin})
@@ -161,15 +164,6 @@ func (w Windows) Checks(ctx context.Context, st State) []Check {
 		cs = append(cs, Check{ID: "disk", Title: "Disk space", State: state, Detail: detail})
 	}
 	return cs
-}
-
-func sysmonService(ctx context.Context) string {
-	for _, name := range []string{"Sysmon64", "Sysmon"} {
-		if out, err := hidden(ctx, "sc", "query", name); err == nil && strings.Contains(out, "RUNNING") {
-			return name
-		}
-	}
-	return ""
 }
 
 func diskFree(dir string) (uint64, error) {
@@ -219,9 +213,15 @@ func (Windows) Elevate(ctx context.Context, args []string) error {
 	verb, _ := syscall.UTF16PtrFromString("runas")
 	file, _ := syscall.UTF16PtrFromString(exe)
 	params, _ := syscall.UTF16PtrFromString(strings.Join(quoted, " "))
-	info := shellExecuteInfo{mask: 0x00000040 | 0x00000400, verb: verb, file: file, parameters: params, show: 0} // NOCLOSEPROCESS | NOASYNC, SW_HIDE
+	// SEE_MASK_NOCLOSEPROCESS (keep a handle to wait on) | SEE_MASK_NOASYNC
+	// (finish before returning: this thread has no message loop); SW_HIDE.
+	info := shellExecuteInfo{mask: 0x00000040 | 0x00000100, verb: verb, file: file, parameters: params, show: 0}
 	info.size = uint32(unsafe.Sizeof(info))
-	if r, _, e := procShellEx.Call(uintptr(unsafe.Pointer(&info))); r == 0 {
+	// The shell may use COM on the calling thread: keep the call on one thread.
+	runtime.LockOSThread()
+	r, _, e := procShellEx.Call(uintptr(unsafe.Pointer(&info)))
+	runtime.UnlockOSThread()
+	if r == 0 {
 		if errno, ok := e.(syscall.Errno); ok && errno == errCancelled {
 			return ErrDeclined
 		}
@@ -245,18 +245,34 @@ func (Windows) Elevate(ctx context.Context, args []string) error {
 
 // ── Administrator steps (run elevated) ───────────────────────────────────────
 
-var userPattern = regexp.MustCompile(`^[A-Za-z0-9 ._\-]{1,64}(\\[A-Za-z0-9 ._\-]{1,64})?$`)
+// userPattern accepts DOMAIN\name or name in any script (Windows allows
+// accented and non-Latin account names). The name reaches PowerShell only
+// through an environment variable; this check is a second guard.
+var userPattern = regexp.MustCompile(`^[\p{L}\p{N} ._\-]{1,64}(\\[\p{L}\p{N} ._\-]{1,64})?$`)
 
 // ps runs a PowerShell script with values passed as environment variables
 // ($env:PAL_*), so nothing a person typed can change the script.
+//
+// The whole script is one -Command argument. It is never written to a file:
+// this also runs as administrator, and a file in the user's Temp folder
+// could be replaced between being written and being run. For the same reason
+// PowerShell is started by its full path and loads modules from Windows
+// only, not from the user's Documents folder. Given this way the script is
+// parsed whole: a throw stops it with exit code 1, and return ends it.
 func ps(ctx context.Context, script string, env map[string]string) (string, error) {
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-")
+	// The catch prints only the error's message, so the wizard shows one
+	// readable line rather than PowerShell's multi-line error record.
+	body := "$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\ntry {\n" + strings.Trim(script, "\n") +
+		"\n} catch {\n  Write-Output $_.Exception.Message\n  exit 1\n}\n"
+	cmd := exec.CommandContext(ctx, platform.System32(`WindowsPowerShell\v1.0\powershell.exe`),
+		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", body)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(),
+		"PSModulePath="+platform.System32(`WindowsPowerShell\v1.0\Modules`),
+		"PAL_SYSTEM32="+platform.System32(""))
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, "PAL_"+k+"="+v)
 	}
-	cmd.Stdin = strings.NewReader("$ErrorActionPreference='Stop'\n" + script)
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
@@ -280,29 +296,54 @@ func (Windows) AdminSteps(ctx context.Context, user string) []Step {
 		return fail(0, "unexpected user name")
 	}
 
-	// 1. The optional feature. A standalone Sysinternals Sysmon conflicts.
+	// 1. The optional feature. A standalone Sysinternals Sysmon conflicts
+	// with it, and is what a Sysmon service is when the feature is off.
 	out, err := ps(ctx, `
-$s = Get-CimInstance Win32_Service | Where-Object { $_.Name -in 'Sysmon','Sysmon64' -and $_.PathName -notlike '*\Windows\System32\*' }
-if ($s) { throw 'A standalone Sysmon is installed. Uninstall it first (sysmon64 -u force), then run setup again.' }
 $f = Get-WindowsOptionalFeature -Online -FeatureName Sysmon -ErrorAction SilentlyContinue
 if (-not $f) { throw 'This Windows build has no built-in Sysmon. Run Windows Update (24H2 or later) and try again.' }
-if ($f.State -ne 'Enabled') { Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart | Out-Null; 'Turned on' } else { 'Already on' }`, nil)
+if ($f.State -eq 'Enabled') { 'Already on'; return }
+if (Get-Service -Name Sysmon64, Sysmon -ErrorAction SilentlyContinue) { throw 'A standalone Sysmon is installed. Uninstall it first (sysmon64 -u force), then run setup again.' }
+$r = Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -All -NoRestart
+if ($r.RestartNeeded) { 'Turned on (Windows asks for a restart)' } else { 'Turned on' }`, nil)
 	if err != nil {
 		return fail(0, lastLine(out, err))
 	}
 	steps[0].State, steps[0].Detail = Done, lastLine(out, nil)
 
-	// 2. The configuration, from the binary.
-	cfg := filepath.Join(os.TempDir(), "palamedes-sysmon.xml")
+	// 2. The configuration, from the binary, by way of a new folder that
+	// only administrators can write to.
+	tmp, err := os.MkdirTemp(filepath.VolumeName(platform.System32(""))+`\Program Files`, "palamedes-setup-")
+	if err != nil {
+		return fail(1, err.Error())
+	}
+	defer os.RemoveAll(tmp)
+	cfg := filepath.Join(tmp, "sysmon-palamedes.xml")
 	if err := os.WriteFile(cfg, configs.Sysmon, 0o600); err != nil {
 		return fail(1, err.Error())
 	}
-	defer os.Remove(cfg)
+	// sysmon writes to stderr as well; with ErrorActionPreference Stop that
+	// would throw on its first line, so the call itself runs with Continue.
+	// Microsoft documents "sysmon -i <config>" for the built-in version; the
+	// standalone one also wants -accepteula. Whether it worked is decided by
+	// the service: it must be running.
 	out, err = ps(ctx, `
-$svc = Get-Service -Name Sysmon64, Sysmon -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($svc) { $o = & sysmon -c $env:PAL_CONFIG 2>&1 } else { $o = & sysmon -accepteula -i $env:PAL_CONFIG 2>&1 }
-if ($LASTEXITCODE) { throw "sysmon returned $LASTEXITCODE" }
-if ($svc) { 'Configuration updated' } else { 'Service installed' }`, map[string]string{"CONFIG": cfg})
+$exe = @("$env:PAL_SYSTEM32\Sysmon.exe", "$env:PAL_SYSTEM32\Sysmon\Sysmon.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $exe) { throw 'Sysmon is turned on but Windows must restart before it can start. Restart Windows, then run setup again.' }
+function Run { $ErrorActionPreference = 'Continue'; $script:said = (& $exe @args 2>&1 | Out-String).Trim(); $script:code = $LASTEXITCODE }
+function Service { Get-Service -Name Sysmon, Sysmon64 -ErrorAction SilentlyContinue | Sort-Object { $_.Status -ne 'Running' } | Select-Object -First 1 }
+$had = Service
+if ($had) {
+  if ($had.Status -ne 'Running') { Start-Service -Name $had.Name }
+  Run -c $env:PAL_CONFIG
+} else {
+  Run -accepteula -i $env:PAL_CONFIG
+  if ($code -or -not (Service)) { Run -i $env:PAL_CONFIG }
+}
+$last = ($said -split "\r?\n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
+if ($had -and $code) { throw "sysmon stopped with code $code. $last" }
+for ($i = 0; $i -lt 40 -and (-not ($now = Service) -or $now.Status -ne 'Running'); $i++) { Start-Sleep -Milliseconds 500 }
+if (-not $now -or $now.Status -ne 'Running') { throw "The Sysmon service did not start (code $code). $last" }
+if ($had) { 'Configuration updated' } else { 'Service installed and running' }`, map[string]string{"CONFIG": cfg})
 	if err != nil {
 		return fail(1, lastLine(out, err))
 	}
@@ -316,11 +357,20 @@ if ($svc) { 'Configuration updated' } else { 'Service installed' }`, map[string]
 	out, err = ps(ctx, `
 $sid = (New-Object System.Security.Principal.NTAccount($env:PAL_USER)).Translate([System.Security.Principal.SecurityIdentifier]).Value
 $g = Get-LocalGroup -SID '`+logReadersSID+`'
-$m = Get-LocalGroupMember -Group $g -ErrorAction SilentlyContinue | Where-Object { $_.SID.Value -eq $sid }
-if (-not $m) { Add-LocalGroupMember -Group $g -Member $sid }
+# Add and accept "already a member": listing the members first fails on
+# computers where a deleted account is still in the group.
+$m = $false
+try { Add-LocalGroupMember -Group $g -Member $sid } catch { if ($_.FullyQualifiedErrorId -like 'MemberExists*') { $m = $true } else { throw } }
 $log = Get-WinEvent -ListLog $env:PAL_CHANNEL
 $ace = "(A;;0x1;;;$sid)"
-if ($log.SecurityDescriptor -notlike "*$ace*") { $log.SecurityDescriptor = $log.SecurityDescriptor + $ace; $log.SaveChanges() }
+$sd = $log.SecurityDescriptor
+if (-not $sd.Contains($ace)) {
+  # Insert into the DACL, right after its header ("D:" and any flags), so
+  # an SACL ("S:...") after it is never extended by mistake.
+  if ($sd -match 'D:[A-Z]*') { $sd = $sd -replace '(D:[A-Z]*)', ('$1' + $ace) } else { $sd = $sd + 'D:' + $ace }
+  $log.SecurityDescriptor = $sd
+  $log.SaveChanges()
+}
 if ($m) { 'Already allowed' } else { 'Allowed, from now on' }`, map[string]string{"USER": user, "CHANNEL": sysmonChannel})
 	if err != nil {
 		return fail(2, lastLine(out, err))
@@ -385,7 +435,32 @@ func (Windows) Install(dir string) (string, error) {
 		os.Remove(tmp)
 		return "", fmt.Errorf("could not replace %s (is it still running?): %w", dst, err)
 	}
+	shortcuts(dst) // best effort: the install works without them
 	return dst, nil
+}
+
+// shortcuts puts Palamedes in the Start menu: "Palamedes" opens the console
+// (starting it first if needed) and "Palamedes Setup" opens the wizard.
+func shortcuts(exe string) {
+	_, _ = ps(context.Background(), `
+$dir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Palamedes'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$sh = New-Object -ComObject WScript.Shell
+foreach ($s in @(@('Palamedes', 'open', 'Open the Palamedes console'), @('Palamedes Setup', 'setup', 'Change how Palamedes is set up'))) {
+  $l = $sh.CreateShortcut((Join-Path $dir ($s[0] + '.lnk')))
+  $l.TargetPath = $env:PAL_EXE
+  $l.Arguments = $s[1]
+  $l.Description = $s[2]
+  $l.WorkingDirectory = Split-Path $env:PAL_EXE
+  $l.WindowStyle = 7
+  $l.Save()
+}`, map[string]string{"EXE": exe})
+}
+
+// command is how Palamedes is started hidden at sign-in.
+func (Windows) command(exe, logPath string) (host, args string) {
+	return platform.System32("conhost.exe"),
+		"--headless " + syscall.EscapeArg(exe) + " run --background --no-open --log " + syscall.EscapeArg(logPath)
 }
 
 func xmlEscape(s string) string {
@@ -396,8 +471,7 @@ func xmlEscape(s string) string {
 // hosts it, so the task stays alive (and restarts on failure) while
 // nothing appears on screen.
 func (w Windows) taskXML(exe, logPath string) string {
-	host := filepath.Join(os.Getenv("SystemRoot"), "System32", "conhost.exe")
-	args := "--headless " + syscall.EscapeArg(exe) + " run --background --no-open --log " + syscall.EscapeArg(logPath)
+	host, args := w.command(exe, logPath)
 	user := xmlEscape(w.User())
 	return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -431,6 +505,9 @@ func (w Windows) taskXML(exe, logPath string) string {
 `
 }
 
+// RegisterTask makes Palamedes start at sign-in. A scheduled task is the
+// better way (Windows restarts it if it stops); where a standard user may
+// not create one, the user's own Run key starts the same command.
 func (w Windows) RegisterTask(exe, logPath string) error {
 	// schtasks reads the XML as UTF-16 with a byte-order mark.
 	u := utf16.Encode([]rune(strings.ReplaceAll(w.taskXML(exe, logPath), "\n", "\r\n")))
@@ -439,23 +516,52 @@ func (w Windows) RegisterTask(exe, logPath string) error {
 	for i, c := range u {
 		b[2+2*i], b[3+2*i] = byte(c), byte(c>>8)
 	}
-	f := filepath.Join(os.TempDir(), "palamedes-task.xml")
-	if err := os.WriteFile(f, b, 0o600); err != nil {
+	f, err := os.CreateTemp("", "palamedes-task-*.xml")
+	if err != nil {
 		return err
 	}
-	defer os.Remove(f)
-	if out, err := hidden(context.Background(), "schtasks", "/Create", "/TN", taskName, "/XML", f, "/F"); err != nil {
-		return fmt.Errorf("could not register the sign-in task: %s", strings.TrimSpace(out))
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	out, err := hidden(ctx, "schtasks", "/Create", "/TN", taskName, "/XML", f.Name(), "/F")
+	if err == nil {
+		_, _ = hidden(ctx, "reg", "delete", runKey, "/v", taskName, "/f") // never both
+		return nil
+	}
+	host, args := w.command(exe, logPath)
+	line := syscall.EscapeArg(host) + " " + args
+	if _, rerr := hidden(ctx, "reg", "add", runKey, "/v", taskName, "/t", "REG_SZ", "/d", line, "/f"); rerr != nil {
+		return fmt.Errorf("could not register the start at sign-in: %s", strings.TrimSpace(out))
 	}
 	return nil
 }
 
-func (Windows) RemoveTask() error {
-	_, err := hidden(context.Background(), "schtasks", "/Delete", "/TN", taskName, "/F")
-	return err
+func (w Windows) RemoveTask() error {
+	ctx := context.Background()
+	_, _ = hidden(ctx, "schtasks", "/Delete", "/TN", taskName, "/F")
+	_, _ = hidden(ctx, "reg", "delete", runKey, "/v", taskName, "/f")
+	if w.HasTask() {
+		return errors.New("could not remove the start at sign-in: delete the task named Palamedes in Task Scheduler")
+	}
+	return nil
 }
 
+// HasTask reports whether Palamedes starts at sign-in, either way.
 func (Windows) HasTask() bool {
+	if hasScheduledTask() {
+		return true
+	}
+	_, err := hidden(context.Background(), "reg", "query", runKey, "/v", taskName)
+	return err == nil
+}
+
+func hasScheduledTask() bool {
 	_, err := hidden(context.Background(), "schtasks", "/Query", "/TN", taskName)
 	return err == nil
 }
@@ -470,19 +576,36 @@ func (Windows) Running() bool {
 	return true
 }
 
-// Stop asks the running copy to stop (it writes its checkpoint), then
-// ends it if it has not stopped after 15 seconds.
+// Stop asks the running copy to stop (it writes its checkpoint), waits
+// until its process is gone, and ends it if that takes too long. Waiting
+// for the process, not only for its address, matters: until it has exited,
+// its file cannot be replaced and its task cannot be started again.
 func (w Windows) Stop(ctx context.Context, dataDir string) error {
 	stop := filepath.Join(dataDir, StopFile)
 	if err := os.WriteFile(stop, []byte("setup\n"), 0o600); err != nil {
 		return err
 	}
 	defer os.Remove(stop)
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); {
-		if !w.Running() {
-			return nil
+	var silent time.Time // since when its address has been free
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); {
+		if w.Running() {
+			silent = time.Time{}
+		} else {
+			if len(otherCopies(ctx)) == 0 {
+				time.Sleep(300 * time.Millisecond) // its console host and task end just after it
+				return nil
+			}
+			if silent.IsZero() {
+				silent = time.Now()
+			} else if time.Since(silent) > 8*time.Second {
+				return nil // stopped; what is left is another command, such as a report
+			}
 		}
-		time.Sleep(300 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
 	}
 	_, _ = hidden(ctx, "schtasks", "/End", "/TN", taskName)
 	for _, pid := range otherCopies(ctx) {
@@ -490,7 +613,7 @@ func (w Windows) Stop(ctx context.Context, dataDir string) error {
 	}
 	time.Sleep(time.Second)
 	if w.Running() {
-		return errors.New("the running copy of Palamedes did not stop; close it and run setup again")
+		return errors.New("the running copy of Palamedes did not stop. If it was started as administrator, close it there (Ctrl+C) and try again")
 	}
 	return nil
 }
@@ -516,11 +639,21 @@ func otherCopies(ctx context.Context) []int {
 // Start runs Palamedes now: through the task when there is one, so
 // Windows manages it; otherwise directly, with no window.
 func (w Windows) Start(exe, logPath string) error {
-	if w.HasTask() {
-		if out, err := hidden(context.Background(), "schtasks", "/Run", "/TN", taskName); err != nil {
-			return fmt.Errorf("could not start the task: %s", strings.TrimSpace(out))
+	if hasScheduledTask() {
+		// Task Scheduler ignores a start while it still counts the previous
+		// run as active, and says nothing: ask again if nothing happens.
+		for try := 0; try < 3; try++ {
+			if out, err := hidden(context.Background(), "schtasks", "/Run", "/TN", taskName); err != nil {
+				return fmt.Errorf("could not start the task: %s", strings.TrimSpace(out))
+			}
+			for i := 0; i < 20; i++ {
+				if w.Running() {
+					return nil
+				}
+				time.Sleep(400 * time.Millisecond)
+			}
 		}
-		return nil
+		return nil // the caller waits for the console link and reports
 	}
 	cmd := exec.Command(exe, "run", "--no-open", "--log", logPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow | newProcGroup}
@@ -528,6 +661,23 @@ func (w Windows) Start(exe, logPath string) error {
 		return err
 	}
 	return cmd.Process.Release()
+}
+
+// Uninstall removes the shortcuts and the installed copy. When that copy is
+// the one running this, Windows does not let its file be deleted, only
+// moved: it goes to the Temp folder, which left names.
+func (w Windows) Uninstall() (left string, err error) {
+	if dir := os.Getenv("APPDATA"); dir != "" {
+		_ = os.RemoveAll(filepath.Join(dir, `Microsoft\Windows\Start Menu\Programs\Palamedes`))
+	}
+	dir := w.InstallDir()
+	if self, err := os.Executable(); err == nil && strings.EqualFold(filepath.Dir(self), dir) {
+		left = filepath.Join(os.TempDir(), fmt.Sprintf("palamedes-removed-%d.exe", os.Getpid()))
+		if err := os.Rename(self, left); err != nil {
+			return "", err
+		}
+	}
+	return left, os.RemoveAll(dir)
 }
 
 func (Windows) SignOut() error {

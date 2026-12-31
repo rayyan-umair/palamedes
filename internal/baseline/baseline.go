@@ -20,7 +20,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +27,7 @@ import (
 	"time"
 
 	"palamedes/internal/event"
+	"palamedes/internal/platform"
 )
 
 // StableAfter is how long the baseline must observe before it is trusted.
@@ -119,6 +119,18 @@ func (b *Baseline) Score(e event.Event) Novelty {
 	return Novelty{Score: round2(score), Reason: reason}
 }
 
+// matureAfter is how many observations make novelty fully meaningful: an
+// hour or two of a Windows computer's normal activity.
+const matureAfter = 3000
+
+// Maturity is how much weight novelty deserves, from 0 (nothing learned, so
+// everything is new) to 1.
+func (b *Baseline) Maturity() float64 {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return min(1, float64(b.Observed)/matureAfter)
+}
+
 // Learn folds e into the baseline.
 func (b *Baseline) Learn(e event.Event) { b.learn(e, 1) }
 
@@ -207,14 +219,7 @@ func (b *Baseline) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return platform.WriteFile(path, data)
 }
 
 // Load reads a baseline saved by Save. A missing file yields an empty baseline.
@@ -228,7 +233,10 @@ func Load(path string) (*Baseline, error) {
 	}
 	b := New()
 	if err := json.Unmarshal(data, b); err != nil {
-		return nil, fmt.Errorf("baseline: %s is corrupt: %w", path, err)
+		return nil, fmt.Errorf("baseline: %s is damaged: %w", path, err)
+	}
+	if b.Counts == nil || b.DayNew == nil || b.DayTotal == nil {
+		return nil, fmt.Errorf("baseline: %s is damaged: parts of it are missing", path)
 	}
 	return b, nil
 }

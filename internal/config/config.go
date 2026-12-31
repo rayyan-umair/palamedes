@@ -38,6 +38,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"palamedes/internal/platform"
 )
 
 // FileName is the settings file inside the data folder.
@@ -347,12 +349,5 @@ func Save(dir string, s Settings) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp := filepath.Join(dir, FileName+".tmp")
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, FileName))
+	return platform.WriteFile(filepath.Join(dir, FileName), data)
 }

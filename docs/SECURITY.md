@@ -25,11 +25,11 @@ replace them.
 | Cross-site requests | Every write needs the `X-Palamedes: 1` header (a cross-site form cannot set it) and a strictly decoded JSON body of at most 16 KB. |
 | Script injection via event data | The UI never parses event text as HTML (all text goes through `textContent`). A strict CSP forbids inline script and every outside origin. |
 | Automated actions cause harm | Modes and tiers: Observe never proposes, Assist never acts, T1 only is automatic, T3 needs a typed phrase, T4 is never proposed. Blocking refuses private and loopback addresses. Suspension re-checks that a PID still runs the expected image. |
-| Evidence is altered | Hash chain plus fsync per record. A broken chain is never silently extended. Ed25519-signed checkpoints anchor the head off the machine. |
+| Evidence is altered | Hash chain plus fsync per record. A broken chain is never silently extended, and only one process can write to it. Ed25519-signed checkpoints anchor the head off the machine. |
 | The signing key is stolen | Sealed at rest with DPAPI (current user) on Windows; useless on another account or machine. |
 | API keys and alert secrets leak | Sealed with DPAPI in `secrets.json`, never in `settings.json`; write-only through the API (no response contains one); test calls use the saved value server-side. |
 | Data leaves the computer unintended | Off by default. A remote AI provider needs HTTPS and recorded consent; addresses with credentials in them are refused; destinations need HTTPS except to loopback. Every delivery is an `egress` evidence record and is listed on the Privacy page. |
-| Setup is abused to gain rights | The wizard runs unelevated. Only `setup-admin` runs elevated, after a UAC prompt, with fixed steps; the user name is validated and passed to PowerShell as an environment variable, never spliced into a command. The sign-in task runs with least privilege. |
+| Setup is abused to gain rights | The wizard runs unelevated. Only `setup-admin` runs elevated, after a UAC prompt, with fixed steps; the user name is validated and passed to PowerShell as an environment variable, never spliced into a command. No script is written to disk, tools are started by their full path in System32, PowerShell loads Windows' own modules only, and the Sysmon configuration passes through a folder only administrators can write to. The sign-in task runs with least privilege. |
 | Another program drives the wizard | Same guard as the console on its own port (7471): per-run token, cookie, `Host` check, CSRF header, strict CSP. |
 | A sensor is silenced | Heartbeats per sensor. Silence or error is a high-severity finding and the dashboard marks data untrusted (fail closed). |
 | Supply chain | Go standard library only: no third-party modules. |
@@ -47,6 +47,20 @@ replace them.
   the simulator and scenarios; the live source (Security log 4663 with audit rules on the stores) is
   planned (see ROADMAP).
 - **Scenario metrics are not independent evidence.** See EVALUATION.
+- **Palamedes does not score its own work.** Its status checks, notifications and alert deliveries
+  would otherwise become findings about itself. Its processes are recognised by process ID and path,
+  or by the SHA-256 Sysmon records, and only the Windows tools they start are followed (by process
+  GUID). The browser it opens is watched like any other. A program cannot join by name; code injected
+  into Palamedes itself would, which is the general limit above.
+- **Installed software gets the benefit of the doubt for routine work.** Programs in folders only
+  administrators can write to (Windows, Program Files), and OneDrive in its own, score low for starting
+  helpers, connecting and updating themselves. Detection rules, credential access, persistence and
+  tampering are not affected, and interpreters such as PowerShell never get it. Malware that already
+  has administrator rights could install itself there.
+- **New machines weigh novelty less.** Until about 3,000 observations everything is new, so "never
+  seen before" counts for little and detections and intent carry the score.
+- **Slack and Teams webhook addresses act as passwords** and are stored in `settings.json`, readable
+  only by your account. Diagnostics keep only their host.
 
 ## Reporting a problem
 

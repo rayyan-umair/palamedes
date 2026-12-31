@@ -15,6 +15,7 @@
 //                  POST /api/setup/ai/test         try an AI provider
 //                  POST /api/setup/destinations/test  send a test alert
 //                  POST /api/setup/apply           carry out the plan
+//                  GET  /api/setup/console         the running console's link
 //                  GET  /api/setup/progress        how applying is going
 //                  POST /api/setup/signout         sign out of Windows
 //                  POST /api/setup/finish          close the wizard
@@ -88,6 +89,9 @@ func (s *SetupServer) routes() (http.Handler, error) {
 	api.HandleFunc("POST /api/setup/ai/test", s.testAI)
 	api.HandleFunc("POST /api/setup/destinations/test", s.testDestination)
 	api.HandleFunc("POST /api/setup/apply", s.apply)
+	api.HandleFunc("GET /api/setup/console", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"url": s.wiz.ConsoleURL()})
+	})
 	api.HandleFunc("GET /api/setup/progress", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.wiz.Progress())
 	})

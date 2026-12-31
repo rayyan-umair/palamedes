@@ -36,6 +36,21 @@ The sign-in task starts Palamedes **hidden** 30 seconds after you sign in (throu
 and restarts it up to three times if it stops. Run the wizard again to change anything; the console's
 **Policy** page edits the same settings while Palamedes runs.
 
+**Getting back to the console.** The sign-in link changes at every start, so setup adds two Start
+menu entries: **Palamedes** opens the console of the running copy (starting it first if it is not
+running), and **Palamedes Setup** opens the wizard. From a terminal, `palamedes open` does the same
+(`palamedes open --print` prints the link instead). Setup records what it checked and did in
+`%LOCALAPPDATA%\Palamedes\setup.log`.
+
+**Stopping and removing it.** `palamedes stop` stops the copy in the background until the next sign-in.
+`palamedes uninstall` asks first, then removes the start at sign-in, the Start menu entries, the
+installed copy and the data; `--keep-data` keeps the data and `--yes` skips the question. Files in
+quarantine are yours and are never deleted. Run it from the unzipped folder rather than the installed
+copy, so that nothing is left behind.
+
+Where Windows does not let a standard user create the sign-in task, setup uses the account's Run key
+instead; everything works the same, except that Windows does not restart Palamedes if it stops.
+
 | `setup` flag | Default | Meaning |
 | --- | --- | --- |
 | `--data` | `%LOCALAPPDATA%\Palamedes` | data directory |
@@ -111,7 +126,7 @@ The setup wizard (section 0) does all of this. These are the same steps by hand.
 | `--addr` | `127.0.0.1:7470` | dashboard address |
 | `--no-open` | off | do not open a browser |
 | `--retention` | `30` | days of raw events to keep |
-| `--log` | none | also write the log, and each start's sign-in link, to this file (rotated at 10 MB). Setup and `install-startup.ps1` set it to `%LOCALAPPDATA%\Palamedes\palamedes.log` |
+| `--log` | `palamedes.log` in the data directory | where to write the log, with each start's sign-in link (rotated at 10 MB). `palamedes open` and the scripts read the link from there |
 | `--background` | off | let go of the console window and do not open a browser (used by the sign-in task) |
 
 Mode, questions per day and retention come from the saved settings (setup or Policy) unless the flag
@@ -120,10 +135,11 @@ this to restart it with new settings.
 
 Set `PALAMEDES_LOG=debug` for verbose logs.
 
-When Palamedes starts hidden at sign-in, find the console link in its log:
+When Palamedes starts hidden at sign-in, open its console with **Start → Palamedes**, or:
 
 ```powershell
-Select-String "$env:LOCALAPPDATA\Palamedes\palamedes.log" -Pattern "dashboard ready" | Select-Object -Last 1
+.\bin\palamedes.exe open           # opens the newest sign-in link from the log
+.\bin\palamedes.exe open --print   # prints it instead
 ```
 
 The link carries a one-run token; do not paste it into issues or chats.
@@ -213,7 +229,11 @@ Copy a signed checkpoint somewhere the computer cannot rewrite, then verify agai
 ```
 
 `verify` fails if any record was altered, removed or reordered, or if the chain was rebuilt since
-the checkpoint.
+the checkpoint. It only reads, so it works while Palamedes is running. Commands that write to the
+evidence log or read all data (`checkpoint`, `report`) need Palamedes stopped; the console offers both
+while it runs. If power is lost in the middle of a write, the incomplete last record is set aside in
+`evidence.log.torn-<time>` at the next start and the recovery is recorded; any other damage still stops
+Palamedes from extending the log.
 
 ## 6. Reports and evaluation
 

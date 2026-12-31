@@ -74,6 +74,9 @@ The finding score (`internal/security`) combines three independent signals:
 s = 1 − (1 − div × (0.55 + 0.3 × novelty)) × (1 − det) × (1 − 0.15 × novelty)
 ```
 
+`novelty` here is weighted by the baseline's maturity (0 to 1 over its first 3,000 observations): on a
+machine Palamedes has just met, everything is new and that says little.
+
 `det` combines the matched detections. **Intrinsic** detections (LSASS access, cleared logs, shadow
 copy deletion) count in full whatever the user is doing. **Contextual** ones (discovery commands,
 scheduled tasks, downloads) are damped by how well intent explains them. Without any detection,

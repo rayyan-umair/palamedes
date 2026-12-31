@@ -124,6 +124,7 @@
       apply(plan);
       return json(progress, 202);
     }],
+    ["GET", "/api/setup/console", () => json({ url: machine.running ? (window.PALAMEDES_CONSOLE_URL || "#console") : "" })],
     ["GET", "/api/setup/progress", () => json(structuredClone(progress))],
     ["POST", "/api/setup/signout", () => json({ ok: true })],
     ["POST", "/api/setup/finish", () => json({ ok: true })],

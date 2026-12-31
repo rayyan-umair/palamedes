@@ -50,6 +50,28 @@ func Seal(plain []byte) ([]byte, error) { return seal(plain) }
 // Unseal reverses Seal.
 func Unseal(sealed []byte) ([]byte, error) { return unseal(sealed) }
 
+// ServiceState reports whether the Windows service name is installed and
+// whether it is running. Elsewhere it reports neither.
+func ServiceState(name string) (installed, running bool, err error) { return serviceState(name) }
+
+// SysmonService returns the name of the running Sysmon service ("Sysmon64"
+// or "Sysmon", whichever this machine has), or "" with the reason it is not.
+func SysmonService() (name, problem string) {
+	problem = "no Sysmon service is installed"
+	for _, n := range []string{"Sysmon", "Sysmon64"} {
+		installed, running, err := serviceState(n)
+		switch {
+		case running:
+			return n, "" // the one that runs counts, even beside a stopped one
+		case err != nil:
+			problem = "cannot query the " + n + " service: " + err.Error()
+		case installed:
+			problem = "the " + n + " service is not running"
+		}
+	}
+	return "", problem
+}
+
 // DetachConsole lets go of the console window, if any (run --background).
 func DetachConsole() { detachConsole() }
 

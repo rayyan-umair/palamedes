@@ -54,9 +54,10 @@ type Question struct {
 
 // Budget reports the interruption budget for the day.
 type Budget struct {
-	Day   string `json:"day"`
-	Used  int    `json:"used"`
-	Limit int    `json:"limit"`
+	Day    string `json:"day"`
+	Used   int    `json:"used"`   // every interrupting question today
+	Urgent int    `json:"urgent"` // of which high or critical (they always interrupt)
+	Limit  int    `json:"limit"`
 }
 
 // Manager is safe for concurrent use.
@@ -64,6 +65,7 @@ type Manager struct {
 	mu     sync.Mutex
 	limit  int
 	used   map[string]int
+	urgent map[string]int
 	qs     []*Question
 	byID   map[string]*Question
 	nextID int
@@ -74,7 +76,7 @@ func New(limit int) *Manager {
 	if limit < 0 {
 		limit = DefaultBudget
 	}
-	return &Manager{limit: limit, used: map[string]int{}, byID: map[string]*Question{}}
+	return &Manager{limit: limit, used: map[string]int{}, urgent: map[string]int{}, byID: map[string]*Question{}}
 }
 
 // SetLimit changes the daily budget.
@@ -94,6 +96,9 @@ func (m *Manager) Ask(findingID, severity, title, detail string, urgent, quiet b
 	interrupt := urgent || (!quiet && m.used[day] < m.limit)
 	if interrupt {
 		m.used[day]++
+		if urgent {
+			m.urgent[day]++
+		}
 	}
 	m.nextID++
 	q := &Question{
@@ -170,7 +175,7 @@ func (m *Manager) Budget(now time.Time) Budget {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	day := now.Local().Format("2006-01-02")
-	return Budget{Day: day, Used: m.used[day], Limit: m.limit}
+	return Budget{Day: day, Used: m.used[day], Urgent: m.urgent[day], Limit: m.limit}
 }
 
 // Interruptions returns how many interrupting questions were asked in total.
@@ -190,5 +195,5 @@ func (m *Manager) Interruptions() int {
 func (m *Manager) Reset() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.qs, m.byID, m.used = nil, map[string]*Question{}, map[string]int{}
+	m.qs, m.byID, m.used, m.urgent = nil, map[string]*Question{}, map[string]int{}, map[string]int{}
 }

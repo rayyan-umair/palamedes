@@ -12,8 +12,11 @@
 package engine
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -210,5 +213,35 @@ func TestAnsweredFindingAbsorbsFollowUps(t *testing.T) {
 	f, _ := e.Security.Finding(q.FindingID)
 	if f.Status != security.StatusExpected || len(f.Signals) < 2 {
 		t.Fatalf("follow-up should fold into the answered finding: status %s, %d signals", f.Status, len(f.Signals))
+	}
+}
+
+// flaky fails its first run, then runs until cancelled.
+type flaky struct{ runs atomic.Int32 }
+
+func (f *flaky) Name() string             { return "flaky" }
+func (f *flaky) Heartbeat() time.Duration { return time.Second }
+func (f *flaky) Run(ctx context.Context, _ chan<- event.Event) error {
+	if f.runs.Add(1) == 1 {
+		return errors.New("sysmon not ready")
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestCollectorIsRestartedAfterAnError(t *testing.T) {
+	e := newEngine(t, action.Assist)
+	f := &flaky{}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	done := make(chan struct{})
+	go func() { _ = e.Run(ctx, f); close(done) }()
+	for f.runs.Load() < 2 && ctx.Err() == nil {
+		time.Sleep(50 * time.Millisecond)
+	}
+	restarted := f.runs.Load() >= 2
+	cancel()
+	<-done // let Run finish writing before the temporary folder is removed
+	if !restarted {
+		t.Fatal("the collector was not restarted after it failed")
 	}
 }

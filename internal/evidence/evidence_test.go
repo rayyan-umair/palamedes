@@ -12,10 +12,12 @@
 package evidence
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newChain(t *testing.T, n int) (*Chain, string) {
@@ -84,6 +86,88 @@ func TestReopenRefusesBrokenChain(t *testing.T) {
 	if _, err := Open(dir); err == nil {
 		t.Fatal("Open extended a broken chain")
 	}
+}
+
+// chop ends the log n bytes early, or adds bytes when extra is given.
+func chop(t *testing.T, path string, n int, extra string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(data[:len(data)-n], extra...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInterruptedWriteIsRecovered(t *testing.T) {
+	for name, damage := range map[string]struct {
+		cut     int
+		extra   string
+		records uint64 // after recovery: whole ones, plus the note about it
+	}{
+		"half a record":       {40, "", 4},
+		"zeros after a crash": {0, "\x00\x00\x00\x00", 5},
+		"only a line end":     {1, "", 4}, // nothing lost, nothing to note
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, dir := newChain(t, 3) // genesis + 3
+			path := c.Path()
+			c.Close()
+			chop(t, path, damage.cut, damage.extra)
+			c, err := Open(dir)
+			if err != nil {
+				t.Fatalf("Palamedes could not start after an interrupted write: %v", err)
+			}
+			defer c.Close()
+			if rep := c.Verify(); !rep.OK || rep.Records != damage.records {
+				t.Fatalf("after recovery: %+v, want %d records", rep, damage.records)
+			}
+			if _, err := c.Append(KindNote, "", "next"); err != nil {
+				t.Fatal(err)
+			}
+			if rep := c.Verify(); !rep.OK {
+				t.Fatalf("the chain broke after recovery: %+v", rep)
+			}
+			torn, _ := filepath.Glob(path + ".torn-*")
+			if want := map[bool]int{true: 1, false: 0}[name != "only a line end"]; len(torn) != want {
+				t.Errorf("%d files set aside, want %d", len(torn), want)
+			}
+		})
+	}
+}
+
+func TestDamageBeforeTheEndIsNotRecovered(t *testing.T) {
+	c, dir := newChain(t, 3)
+	path := c.Path()
+	c.Close()
+	rewrite(t, path, func(l []string) []string { l[2] = l[2][:30]; return l })
+	if _, err := Open(dir); err == nil {
+		t.Fatal("a damaged record in the middle was accepted")
+	}
+}
+
+func TestOneWriterAtATime(t *testing.T) {
+	c, dir := newChain(t, 1)
+	if _, err := Open(dir); !errors.Is(err, ErrInUse) {
+		t.Fatalf("a second writer got %v, want ErrInUse", err)
+	}
+	r, err := OpenRead(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep := r.Verify(); !rep.OK || rep.Records != 2 {
+		t.Fatalf("reading beside the writer: %+v", rep)
+	}
+	if _, err := r.Append(KindNote, "", "x"); err == nil {
+		t.Fatal("a read-only chain accepted a record")
+	}
+	go func() { time.Sleep(300 * time.Millisecond); c.Close() }()
+	c2, err := OpenWait(dir, 10*time.Second)
+	if err != nil {
+		t.Fatalf("waiting for the first writer to close: %v", err)
+	}
+	c2.Close()
 }
 
 func TestCheckpointAnchorsTheChain(t *testing.T) {

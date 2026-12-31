@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"palamedes/internal/setup"
 )
 
 func TestFileLoggerWritesAndRotates(t *testing.T) {
@@ -46,4 +48,21 @@ func TestFileLoggerWithoutPath(t *testing.T) {
 		t.Fatalf("no path should give the console logger: %v", err)
 	}
 	done()
+}
+
+// The sign-in link `run --log` writes must be the one setup, `palamedes open`
+// and scripts\test-live.ps1 read back, in exactly the logger's format.
+func TestConsoleLinkReadsWhatRunWrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "palamedes.log")
+	log, closeLog, err := fileLogger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const url = "http://127.0.0.1:7470/?token=0123456789abcdef"
+	log.Info("dashboard ready", "url", url)
+	closeLog()
+	if got := setup.ConsoleURL(path); got != url {
+		b, _ := os.ReadFile(path)
+		t.Fatalf("ConsoleURL = %q from log:\n%s", got, b)
+	}
 }

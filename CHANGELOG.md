@@ -47,6 +47,55 @@ Palamedes can now be set up without a terminal, and can work with a company's AI
   marked as generated for GitHub.
 - README rewritten; every screenshot regenerated from the demos by `tools/gui-demo/screenshots.py`.
 
+**Ready for testing on Windows** (a review of every Windows-only path before the VM tests)
+- Fixed: setup could not find the console link it waits for after starting Palamedes (the log quotes
+  it), so its last step would always time out. A test now checks the link exactly as `run` writes it.
+- Fixed: a cleared Sysmon log restarts record numbers, which silently blinded the collector; it now
+  follows the log from the start. The event reader waits as Microsoft documents (`INFINITE`).
+- Fixed: Palamedes no longer scores its own process tree (service checks, notifications, opening the
+  browser, alert deliveries), and checks the Sysmon service through the Service Control Manager
+  instead of starting `sc.exe` every 30 seconds.
+- Fixed: a sensor that fails (Sysmon not started yet at sign-in) is restarted with backoff instead of
+  staying down until the next start.
+- Fixed: the sign-in task stays alive under `conhost --headless`, so Task Scheduler can restart it.
+- Fixed in setup and `enable-sysmon.ps1`: Sysmon's stderr no longer aborts the install; a needed
+  restart is reported plainly; the log permission goes into the DACL even when an SACL follows; the
+  standalone-Sysmon check works in Windows PowerShell 5.1; account names in any script are accepted;
+  the elevation flags are the documented ones.
+- New: `palamedes open` and Start menu entries (**Palamedes**, **Palamedes Setup**), so the console is
+  one click away after a restart; setup writes `setup.log`; `scripts/test-live.ps1` runs the live
+  detection tests and writes a report; diagnostics include setup, log permissions and listeners and
+  keep webhook addresses private.
+- New tests: the Sysmon parser on rendered event XML; the Event Log API, Service Control Manager and
+  DPAPI on the CI's Windows runner; collector restart; the interruption budget (urgent questions no
+  longer count against it on the System health page).
+
+**Second review before the VM tests** (with the Windows build run under Wine, which has no Event Log, Sysmon or PowerShell)
+- **A quiet new machine.** Thirty kinds of ordinary Windows activity (Defender's bookkeeping, network
+  leases, recent-file shortcuts, Edge and OneDrive registering and updating themselves, VMware Tools)
+  no longer raise findings on a computer Palamedes has just met. The same actions by an impostor, from
+  another folder or by an interpreter, still do; both lists are tests.
+- The live test plan (L1 to L7) is replayed through the engine in the tests, so `test-live.ps1` and
+  `docs/TESTING.md` promise what Palamedes does.
+- Fixed: losing power during a write to the evidence log kept Palamedes from ever starting again. The
+  incomplete record is now set aside and the recovery recorded. A damaged baseline or key store no
+  longer prevents a start either, and all state files are forced to disk before they replace the old one.
+- Fixed: `checkpoint` or `report` while Palamedes was running wrote to the same evidence chain and
+  broke it. One process holds the log at a time; `verify` only reads.
+- Fixed: everything done in the browser window Palamedes opened was left out of monitoring.
+- Fixed: opening the console through `rundll32` matched Palamedes' own critical rule.
+- Fixed: re-running setup could fail to restart Palamedes, because the old process had not quite exited.
+- Hardened: elevated steps no longer run a script from the Temp folder; trust in LSASS readers and other
+  system programs depends on their folder, not their name.
+- Setup: works with both documented ways of installing Sysmon and checks that the service runs;
+  recognises a standalone Sysmon by the state of the Windows feature; copes with existing group members;
+  falls back to the Run key where the sign-in task is not allowed.
+- Reading Sysmon's log costs the same however large it is, and a restarted collector misses nothing.
+- New: `palamedes stop` and `palamedes uninstall`. `run` always writes its log, so `open`, the test
+  script and the diagnostics also find a copy started by hand.
+- `test-live.ps1` works in Windows PowerShell 5.1, starts tests through Explorer itself, always cleans
+  up, and is included in release zips.
+
 ## 0.3.0-m1 · December 2026 (the console)
 
 The dashboard is rebuilt as an enterprise security console, and the engine is faster.

@@ -92,6 +92,7 @@ body.setup { display: flex; flex-direction: column; height: 100vh; overflow: hid
 .su-note.ok { border-left-color: var(--ok); }
 .su-note.ok > .icon { color: var(--ok-ink); }
 .su-note + .su-note { margin-top: 10px; }
+.su-open { margin-top: 10px; }
 .su-toggle { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
 .su-toggle:first-child { border-top: 0; padding-top: 0; }
 .su-toggle:last-child { padding-bottom: 0; }

@@ -105,7 +105,7 @@ func hit(id string, format string, args ...any) Detection {
 }
 
 var (
-	reEncoded  = regexp.MustCompile(`(?i)\s-(e|ec|enc|enco|encod|encode|encoded|encodedcommand)\s+[a-z0-9+/=]{16,}`)
+	reEncoded  = regexp.MustCompile(`(?i)\s[-/](e|ec|enc|enco|encod|encode|encoded|encodedcommand)\s+[a-z0-9+/=]{16,}`)
 	reDownload = regexp.MustCompile(`(?i)(invoke-webrequest|iwr\s|downloadstring|downloadfile|net\.webclient|start-bitstransfer|curl(\.exe)?\s+.*-o\s)`)
 	reRemote   = regexp.MustCompile(`(?i)(https?://|javascript:|vbscript:|\\\\[a-z0-9.-]+\\)`)
 )
@@ -150,7 +150,7 @@ func (d *Detector) Evaluate(e event.Event) []Detection {
 			out = append(out, hit("PAL-D003", "mshta.exe was pointed at remote or inline script"))
 		case n == "regsvr32.exe" && (strings.Contains(cmd, "/i:http") || strings.Contains(cmd, "scrobj")):
 			out = append(out, hit("PAL-D003", "regsvr32.exe was used to load a remote scriptlet"))
-		case n == "rundll32.exe" && (strings.Contains(cmd, "javascript:") || reRemote.MatchString(cmd)):
+		case n == "rundll32.exe" && reRemote.MatchString(cmd) && !b.OpensLink(n, cmd):
 			out = append(out, hit("PAL-D003", "rundll32.exe was used to run script"))
 		}
 		switch {
@@ -177,7 +177,7 @@ func (d *Detector) Evaluate(e event.Event) []Detection {
 		case n == "netsh.exe" && strings.Contains(cmd, "state off"):
 			out = append(out, hit("PAL-D009", "Windows Firewall was turned off"))
 		}
-		if (n == "wevtutil.exe" && (strings.Contains(cmd, " cl ") || strings.HasSuffix(cmd, " cl"))) || strings.Contains(cmd, "clear-eventlog") {
+		if (n == "wevtutil.exe" && (strings.Contains(cmd, " cl ") || strings.HasSuffix(cmd, " cl") || strings.Contains(cmd, "clear-log"))) || strings.Contains(cmd, "clear-eventlog") {
 			out = append(out, hit("PAL-D010", "a Windows event log was cleared"))
 		}
 		if (n == "vssadmin.exe" && strings.Contains(cmd, "delete") && strings.Contains(cmd, "shadows")) ||
@@ -192,7 +192,7 @@ func (d *Detector) Evaluate(e event.Event) []Detection {
 		}
 
 	case event.ProcessOpen:
-		if event.ExeName(e.TargetImage) == "lsass.exe" && !trustedLsassReader(n) {
+		if b.ReadsLsass(e) {
 			out = append(out, hit("PAL-D005", "%s opened lsass.exe with access %s", n, orDash(e.Access)))
 		}
 
@@ -207,7 +207,7 @@ func (d *Detector) Evaluate(e event.Event) []Detection {
 		}
 
 	case event.Registry:
-		if strings.Contains(strings.ToLower(e.Path), `\currentversion\run`) && !b.Installers[n] {
+		if b.IsAutorun(e.Path) && !b.Installers[n] && !RegistersItself(e) {
 			out = append(out, hit("PAL-D007", "%s set an autorun value: %s", n, orDash(e.Value)))
 		}
 
@@ -217,6 +217,21 @@ func (d *Detector) Evaluate(e event.Event) []Detection {
 		}
 	}
 	return out
+}
+
+// RegistersItself reports whether an installed program adds itself to the
+// programs that start at sign-in, as Edge, chat clients and OneDrive do: it
+// lives in Program Files and the value points into its own folder. OneDrive
+// is the one exception to the place: Windows installs it per user.
+func RegistersItself(e event.Event) bool {
+	dir := event.Dir(e.Image)
+	if dir == "" || !strings.HasPrefix(strings.ToLower(strings.TrimLeft(e.Value, `" `)), dir+`\`) {
+		return false
+	}
+	if event.Protected(e.Image) && strings.Contains(dir, `\program files`) {
+		return true
+	}
+	return event.OneDrive(e.Image)
 }
 
 // noteDiscovery records a discovery tool under its parent and returns the
@@ -254,17 +269,6 @@ func (d *Detector) noteDiscovery(e event.Event) []string {
 	}
 	sort.Strings(tools)
 	return tools
-}
-
-// trustedLsassReader lists system programs that open LSASS as part of normal
-// operation (Defender, Windows Error Reporting, task manager's process view).
-func trustedLsassReader(n string) bool {
-	switch n {
-	case "msmpeng.exe", "mssense.exe", "wininit.exe", "csrss.exe", "services.exe", "svchost.exe",
-		"wmiprvse.exe", "taskmgr.exe", "werfault.exe", "lsm.exe", "palamedes.exe":
-		return true
-	}
-	return false
 }
 
 func isBrowser(n string) bool {

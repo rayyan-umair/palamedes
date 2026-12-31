@@ -37,7 +37,7 @@ $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell
 // Notify shows a desktop notification. It returns at once; the toast is
 // shown by a short-lived, hidden PowerShell process.
 func Notify(title, body string) error {
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", toastScript)
+	cmd := exec.Command(System32(`WindowsPowerShell\v1.0\powershell.exe`), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", toastScript)
 	cmd.Env = append(os.Environ(), "PALAMEDES_TOAST_TITLE="+clip(title, 120), "PALAMEDES_TOAST_BODY="+clip(body, 300))
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := cmd.Start(); err != nil {

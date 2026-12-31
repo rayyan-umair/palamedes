@@ -17,6 +17,7 @@ package setup
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -140,8 +141,12 @@ func (s *Simulator) Start(_ string, logPath string) error {
 		return err
 	}
 	defer f.Close()
-	_, err = f.WriteString(time.Now().Format(time.RFC3339) + ` level=INFO msg="dashboard ready" url=http://127.0.0.1:7470/?token=simulated` + "\n")
-	return err
+	// The same logger and format as `palamedes run --log`, so the link is
+	// found exactly as it is on Windows.
+	slog.New(slog.NewTextHandler(f, nil)).Info("dashboard ready", "url", "http://127.0.0.1:7470/?token=simulated")
+	return nil
 }
 
 func (s *Simulator) SignOut() error { return nil }
+
+func (s *Simulator) Uninstall() (string, error) { return "", nil }

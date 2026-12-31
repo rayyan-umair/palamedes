@@ -15,6 +15,7 @@
 package setup
 
 import (
+	"context"
 	"encoding/xml"
 	"strings"
 	"testing"
@@ -47,7 +48,7 @@ func TestTaskXML(t *testing.T) {
 }
 
 func TestUserPattern(t *testing.T) {
-	for _, ok := range []string{`CONTOSO\rayyan`, "rayyan", `LAB-PC\Test User`, `AzureAD\RayyanUmair`} {
+	for _, ok := range []string{`CONTOSO\rayyan`, "rayyan", `LAB-PC\Test User`, `AzureAD\RayyanUmair`, `PALTEST\José`, `PC-1\Ölçek`} {
 		if !userPattern.MatchString(ok) {
 			t.Errorf("refused %q", ok)
 		}
@@ -56,5 +57,24 @@ func TestUserPattern(t *testing.T) {
 		if userPattern.MatchString(bad) {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+}
+
+// ps must run a script whole: values arrive only through the environment,
+// a throw stops the script with exit code 1 and one readable line, and
+// return ends it. This runs on the CI's Windows runner (no elevation).
+func TestPowerShellRunner(t *testing.T) {
+	ctx := context.Background()
+	out, err := ps(ctx, "\n$x = $env:PAL_NAME\nif ($x) {\n  \"hello $x\"\n}\n", map[string]string{"NAME": `a"b; Write-Output pwned`})
+	if err != nil || out != `hello a"b; Write-Output pwned` {
+		t.Fatalf("output %q, %v", out, err)
+	}
+	out, err = ps(ctx, "'before'\nthrow 'Restart Windows, then run setup again.'\n'after'", nil)
+	if err == nil || strings.Contains(out, "after") || lastLine(out, err) != "Restart Windows, then run setup again." {
+		t.Fatalf("a throw did not stop the script: output %q, %v", out, err)
+	}
+	out, err = ps(ctx, "'first'; return\n'second'", nil)
+	if err != nil || strings.Contains(out, "second") {
+		t.Fatalf("return did not end the script: output %q, %v", out, err)
 	}
 }

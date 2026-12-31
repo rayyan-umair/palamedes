@@ -16,9 +16,10 @@ package platform
 
 import (
 	"errors"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
@@ -33,9 +34,16 @@ var (
 	procLocalFree        = kernel32.NewProc("LocalFree")
 	procFreeConsole      = kernel32.NewProc("FreeConsole")
 	procConsoleProcs     = kernel32.NewProc("GetConsoleProcessList")
+	procConsoleWindow    = kernel32.NewProc("GetConsoleWindow")
+	procSystemDir        = kernel32.NewProc("GetSystemDirectoryW")
+	procShellExecute     = syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
+	procIsWindowVisible  = syscall.NewLazyDLL("user32.dll").NewProc("IsWindowVisible")
 )
 
-const cryptprotectUIForbidden = 0x1
+const (
+	cryptprotectUIForbidden = 0x1
+	swShowNormal            = 1
+)
 
 // dataBlob mirrors the Win32 DATA_BLOB structure.
 type dataBlob struct {
@@ -91,11 +99,47 @@ func defaultDataDir() string {
 	return fallbackDataDir()
 }
 
+// openBrowser asks the shell to open url with the default browser, directly
+// rather than through rundll32: starting that with a web address is what
+// malware does, and security tools (this one included) look for it.
 func openBrowser(url string) error {
-	return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	verb, _ := syscall.UTF16PtrFromString("open")
+	u, err := syscall.UTF16PtrFromString(url)
+	if err != nil {
+		return err
+	}
+	runtime.LockOSThread() // the shell may use COM on the calling thread
+	defer runtime.UnlockOSThread()
+	// ShellExecuteW returns a value above 32 when it succeeds.
+	if r, _, e := procShellExecute.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(u)), 0, 0, swShowNormal); r <= 32 {
+		return fmt.Errorf("could not open the browser: %w", e)
+	}
+	return nil
 }
 
-func detachConsole() { procFreeConsole.Call() }
+// System32 returns the full path of a tool in Windows' own system folder.
+// The folder comes from the system, not from PATH or %SystemRoot%, which
+// any program of the same user can change.
+func System32(name string) string {
+	buf := make([]uint16, syscall.MAX_PATH)
+	n, _, _ := procSystemDir.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if n == 0 || int(n) >= len(buf) {
+		return filepath.Join(`C:\Windows\System32`, name)
+	}
+	return filepath.Join(syscall.UTF16ToString(buf[:n]), name)
+}
+
+// detachConsole lets go of a console only when it has a visible window. The
+// sign-in task hosts Palamedes in conhost --headless, which has none; there
+// Palamedes stays attached, so the task keeps running and Task Scheduler can
+// restart it if it stops (detaching would end conhost and the task).
+func detachConsole() {
+	if hwnd, _, _ := procConsoleWindow.Call(); hwnd != 0 {
+		if visible, _, _ := procIsWindowVisible.Call(hwnd); visible != 0 {
+			procFreeConsole.Call()
+		}
+	}
+}
 
 // ownConsole reports whether this process is the only one attached to its
 // console: true when Explorer started it (a double-click), false when it
