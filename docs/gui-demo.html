@@ -3966,7 +3966,7 @@ async function setMode(m) {
     await api.post("/api/mode", { mode: m });
     store.state.mode = m;
     chrome();
-    toast({ title: `Mode: ${cap(m)}`, body: { observe: "Palamedes records and scores, and proposes nothing.", assist: "Palamedes explains and proposes responses, and runs none.", execute: "Palamedes runs responses within the permission tiers." }[m] });
+    toast({ title: `Mode: ${cap(m)}`, body: { observe: "Palamedes records and scores, and proposes nothing.", assist: "Palamedes explains and proposes responses, and runs none.", execute: "Palamedes runs responses within the permission tiers." }[m], detail: "Until Palamedes next starts. The mode it starts in is chosen in Palamedes Setup." });
     if (current === "actions") rerender();
   });
 }
@@ -4020,7 +4020,7 @@ function chrome() {
     h("span", { class: "sb-item" }, "Evidence ", h("b", { class: "tnum", text: `#${grouped(st.evidence.records)}` }), h("span", { class: "mono", text: shortHash(st.evidence.head) })),
     h("span", { class: "sb-spacer" }),
     h("span", { class: "sb-item" }, "Mode ", h("b", { text: cap(st.mode) })),
-    h("span", { class: "sb-item" }, `${st.product} ${st.version}`, st.demo ? ", demo" : ""),
+    h("span", { class: "sb-item" }, `${st.product} ${st.version}`, !st.demo && st.build && st.build !== "dev" ? ` (${st.build})` : "", st.demo ? ", demo" : ""),
     h("span", { class: "sb-item tnum", id: "sb-clock", text: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) }));
 }
 function count(sel, n, alert) {

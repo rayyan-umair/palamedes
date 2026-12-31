@@ -440,6 +440,15 @@ func (s *Engine) compactLocked(now time.Time) {
 func (s *Engine) RaiseIntegrity(sensor, state, detail string, at time.Time, in intent.Intent) Update {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A sensor that fails again shortly after is the same story.
+	if f, ok := s.byOrigin["sensor:"+sensor]; ok && f.Active() && at.Sub(f.Updated) <= CorrelateWindow {
+		f.Updated = at
+		f.Signals = append(f.Signals, Signal{Time: at, Behaviour: b.Behaviour{Class: b.DefenseEvasion, Summary: "sensor " + state}, Score: 0.7})
+		if len(f.Signals) > maxSignals {
+			f.Signals = f.Signals[len(f.Signals)-maxSignals:]
+		}
+		return Update{Finding: *f}
+	}
 	s.nextID++
 	f := &Finding{
 		ID: fmt.Sprintf("F-%05d", s.nextID), Created: at, Updated: at, Status: StatusOpen,
@@ -457,7 +466,7 @@ func (s *Engine) RaiseIntegrity(sensor, state, detail string, at time.Time, in i
 	f.Risk = grc.Rate(f.Score, b.DefenseEvasion)
 	f.Controls = grc.Controls(b.DefenseEvasion)
 	s.findings = append(s.findings, f)
-	s.byID[f.ID] = f
+	s.byID[f.ID], s.byOrigin[f.OriginKey] = f, f
 	return Update{Finding: *f, New: true}
 }
 

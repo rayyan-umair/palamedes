@@ -119,6 +119,9 @@ func (b *Baseline) Score(e event.Event) Novelty {
 	return Novelty{Score: round2(score), Reason: reason}
 }
 
+// maxFeatures bounds the baseline on computers that contact ever new hosts.
+const maxFeatures = 100_000
+
 // matureAfter is how many observations make novelty fully meaningful: an
 // hour or two of a Windows computer's normal activity.
 const matureAfter = 3000
@@ -163,6 +166,13 @@ func (b *Baseline) learn(e event.Event, weight int) {
 		b.Last = e.Time
 	}
 	b.Observed++
+	if len(b.Counts) > maxFeatures {
+		for f, n := range b.Counts {
+			if n <= 1 {
+				delete(b.Counts, f) // seen once in months: as good as new
+			}
+		}
+	}
 }
 
 // Status reports size, span and stability.
@@ -267,7 +277,7 @@ func PathClass(p string) string {
 func regClass(p string) string {
 	l := strings.ToLower(p)
 	switch {
-	case strings.Contains(l, `\currentversion\run`):
+	case strings.Contains(l, `\currentversion\run\`), strings.Contains(l, `\currentversion\runonce`):
 		return "autorun"
 	case strings.Contains(l, `\services\`):
 		return "services"

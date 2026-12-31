@@ -41,8 +41,13 @@ replace them.
   needs Microsoft-signed kernel components and is out of scope. What Palamedes does instead:
   silencing is detected while it runs; the evidence chain cannot be rebuilt without failing against
   off-machine checkpoints; and from milestone M7 an independent network observer covers a lying host.
-- **Isolation undo restores the Windows default policy** (`blockinbound,allowoutbound`). If you run a
-  custom default firewall policy, note it before approving `isolate_host`.
+- **Isolation adds two firewall block rules**, one for each direction, named after the action. Undo removes
+  them and leaves the rest of the firewall as it was. Uninstalling does not remove rules you approved:
+  undo them first, or run `Remove-NetFirewallRule -DisplayName 'Palamedes-*'` as administrator.
+- **Processes Windows cannot run without are never suspended** (LSASS, the desktop, service hosts and
+  similar), and neither is a program that is newer than the finding, which would mean its number was reused.
+- **Redirects are not followed** when Palamedes sends an alert or an AI request, and a stored AI key is
+  used only for the address it was entered for.
 - **Credential-store reads** (`file_read`) need a source Sysmon does not provide. Today they come from
   the simulator and scenarios; the live source (Security log 4663 with audit rules on the stores) is
   planned (see ROADMAP).

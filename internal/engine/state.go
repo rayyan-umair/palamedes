@@ -32,6 +32,7 @@ type State struct {
 	Product  string    `json:"product"`
 	Codename string    `json:"codename"`
 	Version  string    `json:"version"`
+	Build    string    `json:"build"` // tells two builds of one version apart
 	Author   string    `json:"author"`
 	Platform string    `json:"platform"`
 	Demo     bool      `json:"demo"`
@@ -86,6 +87,7 @@ type State struct {
 // State returns a consistent snapshot for the dashboard.
 func (e *Engine) State() State {
 	var s State
+	s.Build = version.Commit
 	s.Product, s.Codename, s.Version, s.Author = version.Product, version.Codename, version.Version, version.Author
 	s.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	s.Demo, s.Executor = e.cfg.Demo, e.cfg.Executor.Name()

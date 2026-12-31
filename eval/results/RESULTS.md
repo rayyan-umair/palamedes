@@ -1,6 +1,6 @@
 # Palamedes evaluation results
 
-Version 0.4.0-m1, generated 2026-12-30 23:09 UTC, seed 7. Baseline: Stable: 92 behaviours learned over 7.0 days. (27273 simulated events).
+Version 0.4.0-m1, generated 2026-12-31 11:53 UTC, seed 7. Baseline: Stable: 92 behaviours learned over 7.0 days. (27273 simulated events).
 
 These are Palamedes' own scripted scenarios, replayed through the real engine. They show the
 method works end to end; they are not a substitute for Atomic Red Team runs in the lab VM.
@@ -9,8 +9,8 @@ method works end to end; they are not a substitute for Atomic Red Team runs in t
 | --- | --- | --- |
 | Detection coverage (medium or higher) | 10 of 10 (100%) | all scripted techniques |
 | False positives (medium or higher) | 0 of 10 (0%) | under 1 per machine-day |
-| Mean processing latency to alert | 0.61 ms | under 10 s |
-| Worst processing latency to alert | 1.15 ms | under 10 s |
+| Mean processing latency to alert | 0.56 ms | under 10 s |
+| Worst processing latency to alert | 0.85 ms | under 10 s |
 | Interruptions across benign scenarios | 0 | 3 or fewer per day |
 | ATT&CK techniques in detected scenarios | 21 | |
 

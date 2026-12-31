@@ -13,6 +13,8 @@
 package engine
 
 import (
+	"time"
+
 	"palamedes/internal/config"
 	"palamedes/internal/secrets"
 )
@@ -55,6 +57,13 @@ func (e *Engine) SetSettingsWith(s Settings, up SecretUpdate) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
+	if up.AIKey == nil && s.AI.Provider != config.AIOff {
+		// A key belongs to the address it was entered for.
+		if old := e.Settings().AI; old.Provider != config.AIOff && !config.SameEndpoint(old, s.AI) {
+			none := ""
+			up.AIKey = &none
+		}
+	}
 	if up.AIKey != nil {
 		if err := e.Secrets.Set(secrets.AIKey, *up.AIKey); err != nil {
 			return err
@@ -76,6 +85,9 @@ func (e *Engine) SetSettingsWith(s Settings, up SecretUpdate) error {
 		return err
 	}
 	e.setMu.Lock()
+	if s.RetentionDays != e.settings.RetentionDays {
+		e.retention.Store(int64(s.RetentionDays) * int64(24*time.Hour))
+	}
 	e.settings = s
 	e.setMu.Unlock()
 	e.Assist.SetLimit(s.Budget)

@@ -78,6 +78,13 @@ func newGate(addr, what string) (gate, error) {
 	return gate{token: hex.EncodeToString(tok), addr: addr, what: what}, nil
 }
 
+// cookie names the session cookie. Browsers share cookies between ports, so
+// the console and the setup wizard need names of their own.
+func (s gate) cookie() string {
+	_, port, _ := net.SplitHostPort(s.addr)
+	return cookieName + "_" + port
+}
+
 // URL is the one-time sign-in link.
 func (s gate) URL() string { return "http://" + s.addr + "/?token=" + s.token }
 
@@ -249,7 +256,7 @@ func (s gate) requireSession(next http.Handler) http.Handler {
 }
 
 func (s gate) hasSession(r *http.Request) bool {
-	c, err := r.Cookie(cookieName)
+	c, err := r.Cookie(s.cookie())
 	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.token)) == 1
 }
 
@@ -258,7 +265,7 @@ func (s gate) signIn(w http.ResponseWriter, r *http.Request, t string) {
 		s.signInPage(w)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.token, Path: "/", HttpOnly: true,
+	http.SetCookie(w, &http.Cookie{Name: s.cookie(), Value: s.token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

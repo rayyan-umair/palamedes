@@ -137,3 +137,22 @@ func TestDispatcherRetriesAndNeverBlocks(t *testing.T) {
 		t.Fatalf("stats after a retried first attempt: %+v", st)
 	}
 }
+
+// TestRedirectsAreNotFollowed: a finding goes to the address that was
+// configured or nowhere, and text in it cannot act as Slack markup.
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	reached := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer other.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer first.Close()
+	d := config.Destination{ID: "x", Name: "x", Kind: config.DestWebhook, URL: first.URL, Enabled: true, MinSeverity: "low"}
+	if err := Send(context.Background(), NewDispatcher().Client(), d, "s", Alert{Severity: "high"}); err == nil || reached {
+		t.Fatalf("followed a redirect (err %v, reached %v)", err, reached)
+	}
+	if got := slackText(Alert{Severity: "high", Title: "<!channel> & <https://evil.example|bank>"}); strings.Contains(got, "<") {
+		t.Fatalf("markup survived: %s", got)
+	}
+}

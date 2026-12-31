@@ -207,6 +207,7 @@ Pushing a tag `vX.Y.Z` (or a milestone such as `v0.4.0-m1`) builds Windows zips 
 | [SECURITY.md](docs/SECURITY.md) | Threat model, guard rails, secrets, known limits |
 | [PRIVACY.md](docs/PRIVACY.md) | What is stored, what never is, what can leave the computer, deletion |
 | [EVALUATION.md](docs/EVALUATION.md) | Method, results and caveats |
+| [CASE-STUDY.md](docs/CASE-STUDY.md) · [PDF](docs/Palamedes-Case-Study.pdf) | What was tested on Windows 11, what was found, what is not proven yet |
 | [TESTING.md](docs/TESTING.md) | The test plan for a Windows 11 VM |
 | [RELEASING.md](docs/RELEASING.md) | Version numbers and how a release is published |
 | [ROADMAP.md](docs/ROADMAP.md) | What is done and what is left |
@@ -217,7 +218,7 @@ Pushing a tag `vX.Y.Z` (or a milestone such as `v0.4.0-m1`) builds Windows zips 
 
 ## Status
 
-**Milestone 0.4.0-m1.** All six engines, the compliance layer, the integrity checks, the setup wizard and the opt-in integrations are working, and the demo and evaluation run anywhere. The Windows sensors, the live response actions and the wizard's Windows steps compile for Windows and follow the documented APIs, but they are still being tested on a real Windows 11 machine. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Milestone 0.4.0-m1.** All six engines, the compliance layer, the integrity checks, the setup wizard and the opt-in integrations are working, and the demo and evaluation run anywhere. On Windows 11, setup, live detection, the response actions with undo, and uninstalling passed in a virtual machine. A full working day, the performance budget and attacks written by others have not been tested yet. See the [case study](docs/CASE-STUDY.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 

@@ -32,7 +32,6 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
-
 	"fmt"
 	"io"
 	"net"
@@ -137,7 +136,15 @@ func label(a Alert) string {
 	return strings.ToUpper(a.Severity[:1]) + a.Severity[1:]
 }
 
+// slackEscape keeps text from a finding (program names, addresses an attacker
+// chose) from acting as Slack markup: a mention of the channel, a false link.
+var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// teamsEscape does the same for the links Adaptive Cards understand.
+var teamsEscape = strings.NewReplacer("[", "\\[", "]", "\\]")
+
 func slackText(a Alert) string {
+	a.Title, a.Origin, a.Summary = slackEscape.Replace(a.Title), slackEscape.Replace(a.Origin), slackEscape.Replace(a.Summary)
 	where := a.Device
 	if a.Organization != "" {
 		where = a.Organization + " / " + a.Device
@@ -153,6 +160,7 @@ func slackText(a Alert) string {
 }
 
 func teamsCard(a Alert) map[string]any {
+	a.Title, a.Origin, a.Summary = teamsEscape.Replace(a.Title), teamsEscape.Replace(a.Origin), teamsEscape.Replace(a.Summary)
 	facts := []map[string]string{
 		{"title": "Severity", "value": label(a)},
 		{"title": "Score", "value": fmt.Sprintf("%.2f", a.Score)},
@@ -271,7 +279,7 @@ type Dispatcher struct {
 
 // NewDispatcher makes a dispatcher; call Run to start it.
 func NewDispatcher() *Dispatcher {
-	return &Dispatcher{client: &http.Client{Timeout: Timeout}, q: make(chan job, QueueSize), stats: map[string]*Stat{},
+	return &Dispatcher{client: &http.Client{Timeout: Timeout, CheckRedirect: config.NoRedirect}, q: make(chan job, QueueSize), stats: map[string]*Stat{},
 		backoff: []time.Duration{2 * time.Second, 8 * time.Second}}
 }
 

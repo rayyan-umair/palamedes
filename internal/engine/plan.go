@@ -50,7 +50,7 @@ func plan(f security.Finding) []action.Proposal {
 	}
 
 	// T2: suspend the most suspicious process that is still running.
-	if p, ok := actingProcess(f); ok {
+	if p, ok := actingProcess(f); ok && action.Suspendable(p.Name()) {
 		ps = append(ps, action.Proposal{
 			Kind:   action.SuspendProcess,
 			Title:  fmt.Sprintf("Suspend %s (PID %d)", p.Name(), p.PID),

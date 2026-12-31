@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -96,12 +97,24 @@ func (j *Journal) Append(e event.Event) error {
 		return fmt.Errorf("store: write: %w", err)
 	}
 	j.written++
+	j.rememberLocked(e)
+	return nil
+}
+
+// Remember adds an event that is already on disk to the in-memory ring
+// (used after Replay at start-up).
+func (j *Journal) Remember(e event.Event) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.rememberLocked(e)
+}
+
+func (j *Journal) rememberLocked(e event.Event) {
 	j.ring[j.ringPos] = e
 	j.ringPos = (j.ringPos + 1) % len(j.ring)
 	if j.ringLen < len(j.ring) {
 		j.ringLen++
 	}
-	return nil
 }
 
 // rotateLocked makes sure the open file is the one for day. Caller holds mu.
@@ -118,7 +131,25 @@ func (j *Journal) rotateLocked(day string) error {
 		return fmt.Errorf("store: open %s: %w", name, err)
 	}
 	j.file, j.w, j.day = f, bufio.NewWriterSize(f, 64<<10), day
+	if unended(name) { // a crash cut the last line short: do not continue it
+		_ = j.w.WriteByte('\n')
+	}
 	return nil
+}
+
+// unended reports whether a file's last byte is not a line end.
+func unended(name string) bool {
+	f, err := os.Open(name)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	last := make([]byte, 1)
+	if _, err := f.Seek(-1, io.SeekEnd); err != nil {
+		return false // empty
+	}
+	_, err = f.Read(last)
+	return err == nil && last[0] != '\n'
 }
 
 // Flush pushes buffered events to the operating system.

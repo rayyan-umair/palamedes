@@ -56,6 +56,7 @@ def console_shots(page: Page, dark: bool) -> None:
     page.keyboard.press("Escape")
     console(page, f"findings/{FINDING}")
     shot(page, "finding")
+    page.screenshot(path=str(OUT / "case-finding.png"), clip={"x": 630, "y": 238, "width": 810, "height": 384})  # the case study
     for tab, name in (("Signals", "signals"), ("Process tree", "tree")):
         page.click(f'[role=tab]:has-text("{tab}")')
         shot(page, name)

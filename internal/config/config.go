@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -263,6 +264,19 @@ func Endpoint(raw string) (*url.URL, bool, error) {
 	host := u.Hostname()
 	ip := net.ParseIP(host)
 	return u, host == "localhost" || (ip != nil && ip.IsLoopback()), nil
+}
+
+// NoRedirect makes an HTTP client treat a redirect as the answer instead of
+// following it: keys, signatures and findings go to the address the user
+// entered, or nowhere.
+func NoRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// SameEndpoint reports whether a and b are the same provider at the same
+// host, so a key stored for one may be sent to the other.
+func SameEndpoint(a, b AI) bool {
+	x, _, errA := Endpoint(a.URL)
+	y, _, errB := Endpoint(b.URL)
+	return errA == nil && errB == nil && a.Provider == b.Provider && x.Scheme == y.Scheme && strings.EqualFold(x.Host, y.Host)
 }
 
 // Remote reports whether the AI provider sends anything off this computer.

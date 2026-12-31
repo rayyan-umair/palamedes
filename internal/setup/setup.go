@@ -532,6 +532,11 @@ func saveSettings(dir string, plan Plan) error {
 	if err != nil {
 		return err
 	}
+	if old, _ := config.Load(dir); plan.AIKey == nil && plan.Settings.AI.Provider != config.AIOff &&
+		old.AI.Provider != config.AIOff && !config.SameEndpoint(old.AI, plan.Settings.AI) {
+		none := "" // a key belongs to the address it was entered for
+		plan.AIKey = &none
+	}
 	if plan.AIKey != nil {
 		if err := store.Set(secrets.AIKey, *plan.AIKey); err != nil {
 			return err
@@ -644,14 +649,14 @@ func LogSize(path string) int64 { return logSize(path) }
 // ── Tests from the wizard ────────────────────────────────────────────────────
 
 // TestAI asks the configured provider for a one-word reply. An empty key
-// uses the saved one.
+// uses the saved one, if it was saved for the same address.
 func (w *Wizard) TestAI(ctx context.Context, cfg config.AI, key string) (string, error) {
 	probe := config.Defaults()
 	probe.AI = cfg
 	if err := probe.Validate(); err != nil {
 		return "", err
 	}
-	if key == "" {
+	if saved, _ := config.Load(w.dataDir); key == "" && config.SameEndpoint(cfg, saved.AI) {
 		if store, err := secrets.Open(w.dataDir); err == nil {
 			key, _ = store.Get(secrets.AIKey)
 		}

@@ -10,16 +10,16 @@
 # Roadmap and status
 
 Legend: **done** = implemented and covered by tests or the evaluation · **built** = implemented and
-compiled for Windows, not yet run on a real Windows 11 machine · **open** = not started.
+compiled for Windows, not yet run there · **open** = not started.
 
 | Milestone | Status | In this build | Left to do |
 | --- | --- | --- | --- |
-| M1 Collector, baseline, harness | **built / done** | Sysmon collector (wevtapi, IDs 1 3 5 10 11 13 22), foreground/input collector, schema v1, journal, baseline with 7-day stability, evaluation harness | Run `palamedes run` on Windows 11 for 24 h within the performance budget; measure CPU, memory, disk |
+| M1 Collector, baseline, harness | **built / done** | Sysmon collector (wevtapi, IDs 1 3 5 10 11 13 22), foreground/input collector, schema v1, journal, baseline with 7-day stability, evaluation harness | Runs on Windows 11 25H2 since December 2026; still to do: 24 h within the performance budget; measure CPU, memory, disk |
 | M2 Context Graph | **done** | Entities and relations, ancestry and one-call `Trace`, rebuilt from 24 h of events | Persist the graph (today it is rebuilt from the journal) |
 | M3 Intent Engine v1 | **done** | Rules on category, input recency, dwell, recent activity and declared tasks; confidence and reasons | Learned model (ADR 0004), scored in pure Go |
 | M4 Divergence detection | **done** | Compatibility table, lineage, damping; 20 scenarios, 10/10 and 0/10 | Atomic Red Team in the lab VM; 7 days of real use |
 | M5 Security Engine + GRC | **done** | Combined scoring, correlation, 14 ATT&CK rules, NIST/ISO/CIS mapping, ISO 27005 risk, hash chain, signed checkpoints, report | Live `file_read` source: Security log 4663 with audit rules on credential stores |
-| M6 Assistance + Action | **done / built** | Questions and budget, modes and tiers, simulated and Windows executors, verify, undo | Exercise the Windows executor (firewall, NtSuspendProcess, quarantine) in the lab VM |
+| M6 Assistance + Action | **done** | Questions and budget, modes and tiers, simulated and Windows executors, verify, undo | Suspend and isolate, with undo, passed in the lab VM; blocking one address and quarantine still to be tried there |
 | M7 Integrity + vantage point | **partly** | Heartbeats, fail-closed findings, untrusted-data banner; the collector interface is ready for a second sensor | The independent network observer (Raspberry Pi or router VM) and automatic checkpoint anchoring on it |
 | M8 Hardening + release | **partly** | Static binary, version stamping, privacy controls, documentation | Ed25519-signed staged updates with rollback (GitHub Releases), Authenticode signing, installer |
 
@@ -66,7 +66,7 @@ syslog, all sealed, tested and recorded as evidence.
 
 ## Next five steps
 
-1. Build the lab VM, run `enable-sysmon.ps1` and `palamedes run`, and fix whatever real Windows reveals.
+1. Finish the test plan in the lab VM (`docs/TESTING.md`): L8 (a normal day) and the performance tests M1 and M2.
 2. Run Atomic Red Team for the techniques in `eval/scenarios` and publish per-technique coverage.
 3. Live credential-store reads (Security 4663) to make PAL-D006 live.
 4. Split into a LocalSystem service and a session helper (ADR 0002, phase 2).

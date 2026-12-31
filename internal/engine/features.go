@@ -78,9 +78,12 @@ func (e *Engine) loadAllows() {
 		return
 	}
 	var rs []security.AllowRule
-	if json.Unmarshal(data, &rs) == nil {
-		e.Security.SetAllows(rs)
+	if err := json.Unmarshal(data, &rs); err != nil {
+		aside, _ := platform.SetAside(e.allowPath())
+		e.log.Error("the allow rules were damaged and are not applied", "err", err, "kept", aside)
+		return
 	}
+	e.Security.SetAllows(rs)
 }
 
 func (e *Engine) saveAllows() error {
@@ -88,7 +91,7 @@ func (e *Engine) saveAllows() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(e.allowPath(), data, 0o600)
+	return platform.WriteFile(e.allowPath(), data)
 }
 
 // AllowRequest is what the dashboard sends to create a rule.
@@ -136,6 +139,7 @@ func (e *Engine) Allow(req AllowRequest) (security.AllowRule, error) {
 			x.Status, x.Verdict = security.StatusDismissed, "allowed by "+r.ID
 		}); err == nil {
 			e.Actions.RejectForFinding(f.ID)
+			e.record(evidence.KindFeedback, f.ID, map[string]any{"finding": f.ID, "answer": f.Verdict, "status": f.Status})
 			e.Bus.Publish("finding", f)
 		}
 	}
@@ -373,7 +377,7 @@ func (e *Engine) CaseFile(id string) (string, error) {
 		for _, d := range s.Detections {
 			ds = append(ds, d.Technique+" "+d.Name)
 		}
-		fmt.Fprintf(&w, "| %s | %s | %.2f | %.2f | %s |\n", s.Time.Local().Format("15:04:05"), s.Behaviour.Summary, s.Score, s.Divergence, strings.Join(ds, "; "))
+		fmt.Fprintf(&w, "| %s | %s | %.2f | %.2f | %s |\n", s.Time.Local().Format("15:04:05"), strings.ReplaceAll(s.Behaviour.Summary, "|", "\\|"), s.Score, s.Divergence, strings.Join(ds, "; "))
 	}
 	if q := e.questionFor(f.QuestionID); q != "" {
 		w.WriteString("\n## Question\n\n" + q + "\n")
@@ -456,7 +460,8 @@ func (e *Engine) Narrate(ctx context.Context, id string) (text, note string, err
 	return text, ai.Describe(s.AI), nil
 }
 
-// TestAI checks a provider answers. A blank key uses the stored one. The
+// TestAI checks a provider answers. A blank key uses the stored one, if it
+// was stored for the same address. The
 // test prompt carries no data about this computer.
 func (e *Engine) TestAI(ctx context.Context, cfg config.AI, key string) (string, error) {
 	probe := Settings(config.Defaults())
@@ -464,8 +469,8 @@ func (e *Engine) TestAI(ctx context.Context, cfg config.AI, key string) (string,
 	if err := probe.Validate(); err != nil {
 		return "", err
 	}
-	if key == "" {
-		key, _ = e.Secrets.Get(secrets.AIKey)
+	if key == "" && config.SameEndpoint(cfg, e.Settings().AI) {
+		key, _ = e.Secrets.Get(secrets.AIKey) // never sent to an address it was not stored for
 	}
 	return e.AI.Test(ctx, cfg, key)
 }

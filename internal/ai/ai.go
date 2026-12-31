@@ -47,7 +47,9 @@ const maxAnswer = 64 << 10
 type Client struct{ HTTP *http.Client }
 
 // New returns a client with a sane timeout.
-func New() *Client { return &Client{HTTP: &http.Client{Timeout: Timeout}} }
+func New() *Client {
+	return &Client{HTTP: &http.Client{Timeout: Timeout, CheckRedirect: config.NoRedirect}}
+}
 
 // ErrOff is returned when no provider is configured.
 var ErrOff = errors.New("AI summaries are off; choose a provider in Policy or in the setup wizard")

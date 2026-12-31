@@ -122,10 +122,13 @@ type Engine struct {
 	chain   *evidence.Chain
 	signer  *evidence.Signer
 
-	pipe     sync.Mutex // serializes Ingest: one event through the loop at a time
-	seq      atomic.Uint64
-	started  time.Time
-	lastSeen atomic.Int64 // unix nanos of the newest event (the pipeline's clock)
+	pipe      sync.Mutex // serializes Ingest: one event through the loop at a time
+	seq       atomic.Uint64
+	started   time.Time
+	retention atomic.Int64 // nanoseconds raw events are kept; follows the settings
+	toastAt   atomic.Int64 // unix nanos of the last desktop notification
+	tickAt    time.Time    // when housekeeping last ran (Run's goroutine only)
+	lastSeen  atomic.Int64 // unix nanos of the newest event (the pipeline's clock)
 
 	statsMu    sync.Mutex
 	perKind    map[event.Kind]uint64
@@ -190,6 +193,7 @@ func New(cfg Config) (*Engine, error) {
 		e.log.Error("the baseline was damaged; learning starts again", "err", err, "kept", aside)
 		e.base = baseline.New()
 	}
+	e.retention.Store(int64(cfg.Retention))
 	e.Security = security.New(e.Graph, e.base)
 	e.Actions = action.New(cfg.Mode, cfg.Executor, e.onAction)
 	e.Actions.SetClock(e.now)
@@ -218,10 +222,15 @@ func (e *Engine) trendsPath() string   { return filepath.Join(e.cfg.DataDir, "tr
 // now is the pipeline clock: the newest event time, or the wall clock before
 // any event. Replayed scenarios therefore run on their own timeline.
 func (e *Engine) now() time.Time {
+	wall := time.Now()
 	if n := e.lastSeen.Load(); n != 0 {
-		return time.Unix(0, n)
+		// An event from the future means the computer's clock was set back:
+		// waiting for it to catch up would freeze every estimate until then.
+		if t := time.Unix(0, n); t.Before(wall.Add(time.Minute)) {
+			return t
+		}
 	}
-	return time.Now()
+	return wall
 }
 
 // restore rebuilds the graph from recent events and findings/actions from
@@ -230,7 +239,11 @@ func (e *Engine) restore() {
 	since := time.Now().Add(-24 * time.Hour)
 	n := 0
 	_ = e.Journal.Replay(since, func(ev event.Event) error {
+		if ev.Time.Before(since) {
+			return nil // files hold whole days
+		}
 		e.Graph.Add(ev)
+		e.Journal.Remember(ev) // the Activity page and search start where they were
 		if ev.Seq > e.seq.Load() {
 			e.seq.Store(ev.Seq)
 		}
@@ -245,6 +258,12 @@ func (e *Engine) restore() {
 		case evidence.KindFinding:
 			var f security.Finding
 			if json.Unmarshal(r.Data, &f) == nil {
+				// The snapshot was taken before it had a record number.
+				if old, ok := findings[f.ID]; ok {
+					f.EvidenceSeq = old.EvidenceSeq
+				}
+				f.EvidenceSeq = append(f.EvidenceSeq, r.Seq)
+				f.QuestionID = "" // questions are asked again below
 				findings[f.ID] = &f
 			}
 		case evidence.KindAction:
@@ -254,6 +273,11 @@ func (e *Engine) restore() {
 			}
 		case evidence.KindCheckpoint:
 			e.lastCP.Store(r.Time.UnixNano())
+		case evidence.KindConfig:
+			if r.Ref == "privacy" { // the user deleted what came before
+				clear(findings)
+				clear(actions)
+			}
 		case evidence.KindFeedback:
 			// The user's answer outlives the finding snapshot it followed.
 			var fb struct {
@@ -287,6 +311,14 @@ func (e *Engine) restore() {
 		as = append(as, a)
 	}
 	e.Actions.Restore(as)
+	// Questions live in memory. One that was still waiting waits again,
+	// without interrupting anybody a second time.
+	for _, f := range e.Security.Findings(true) {
+		if f.Status == security.StatusOpen && security.Rank(f.Severity) >= security.Rank(security.Medium) {
+			q := e.Assist.AskAgain(f.ID, f.Severity, f.Title, f.Summary, f.Created)
+			_, _ = e.Security.Mutate(f.ID, func(x *security.Finding) { x.QuestionID = q.ID })
+		}
+	}
 	if n > 0 || len(fs) > 0 {
 		e.log.Info("state restored", "events", n, "findings", len(fs), "actions", len(as))
 	}
@@ -381,7 +413,7 @@ func (e *Engine) onFinding(up security.Update) {
 	if up.New || up.Escalated {
 		f = e.recordFinding(f)
 		if security.Rank(f.Severity) >= security.Rank(security.High) && f.Active() && e.Settings().Notifications {
-			_ = platform.Notify(fmt.Sprintf("%s finding: %s", strings.ToUpper(f.Severity[:1])+f.Severity[1:], f.Title), f.Summary)
+			e.notify(fmt.Sprintf("%s finding: %s", strings.ToUpper(f.Severity[:1])+f.Severity[1:], f.Title), f.Summary)
 		}
 		if f.Active() {
 			e.forward(f, map[bool]string{true: "new", false: "escalated"}[up.New])
@@ -410,6 +442,17 @@ func (e *Engine) onFinding(up security.Update) {
 	if active && security.Rank(f.Severity) >= security.Rank(security.High) {
 		e.Actions.Submit(f.ID, plan(f))
 	}
+}
+
+// notify shows a desktop notification, at most one every five seconds: each
+// is a short-lived process, and a flood of findings must not become one of
+// processes. The console shows every finding either way.
+func (e *Engine) notify(title, body string) {
+	now, last := time.Now().UnixNano(), e.toastAt.Load()
+	if now-last < int64(5*time.Second) || !e.toastAt.CompareAndSwap(last, now) {
+		return
+	}
+	_ = platform.Notify(title, body)
 }
 
 // recordFinding appends a finding snapshot to the evidence log.
@@ -465,6 +508,10 @@ func (e *Engine) onHealth(ch health.Change, at time.Time) {
 func (e *Engine) publishIntent(in intent.Intent) {
 	e.intentMu.Lock()
 	prev := e.lastIntent
+	if d := prev.At.Sub(in.At); d > 0 && d < time.Minute { // for an event reported late
+		e.intentMu.Unlock()
+		return
+	}
 	changed := prev.Label != in.Label || prev.Idle != in.Idle || prev.Declared != in.Declared ||
 		math.Abs(prev.Confidence-in.Confidence) >= 0.05
 	if changed {
@@ -523,6 +570,7 @@ func (e *Engine) Dismiss(id string) (security.Finding, error) {
 	f, err := e.Security.Mutate(id, func(x *security.Finding) { x.Status = security.StatusDismissed })
 	if err == nil {
 		e.Actions.RejectForFinding(id)
+		e.record(evidence.KindFeedback, id, map[string]any{"finding": id, "status": f.Status})
 		e.Bus.Publish("finding", f)
 	}
 	return f, err
@@ -598,7 +646,14 @@ func (e *Engine) DeleteData(includeEvidence bool) error {
 	if includeEvidence {
 		e.chainMu.Lock()
 		_ = e.chain.Close()
-		_ = os.Remove(e.chain.Path())
+		if err := os.Remove(e.chain.Path()); err != nil {
+			e.log.Error("the evidence log could not be deleted", "err", err)
+		}
+		if torn, _ := filepath.Glob(e.chain.Path() + ".torn-*"); len(torn) > 0 {
+			for _, p := range torn {
+				_ = os.Remove(p)
+			}
+		}
 		_ = os.RemoveAll(filepath.Join(e.cfg.DataDir, "checkpoints"))
 		c, err := evidence.Open(e.cfg.DataDir)
 		if err == nil {
@@ -694,6 +749,13 @@ func (e *Engine) Run(ctx context.Context, collectors ...collect.Collector) error
 // housekeeping runs once a second from Run.
 func (e *Engine) housekeeping(now time.Time, n uint64) {
 	_ = e.Journal.Flush()
+	// After sleep every sensor is overdue at once. That is the computer
+	// waking up, not a sensor gone silent: each gets its full time again.
+	if !e.tickAt.IsZero() && now.Round(0).Sub(e.tickAt.Round(0)) > 10*time.Second {
+		e.log.Info("resumed after a pause", "for", now.Round(0).Sub(e.tickAt.Round(0)).Round(time.Second))
+		e.Health.Resume(now)
+	}
+	e.tickAt = now
 	for _, ch := range e.Health.Check(now) {
 		e.pipe.Lock()
 		e.onHealth(ch, now)
@@ -715,8 +777,8 @@ func (e *Engine) housekeeping(now time.Time, n uint64) {
 			e.log.Error("trends save failed", "err", err)
 		}
 	}
-	if n%3600 == 0 {
-		if removed, err := e.Journal.Prune(now, e.cfg.Retention); err == nil && removed > 0 {
+	if n%3600 == 60 { // also on computers that never run for an hour
+		if removed, err := e.Journal.Prune(now, time.Duration(e.retention.Load())); err == nil && removed > 0 {
 			e.log.Info("retention applied", "files_removed", removed)
 		}
 		e.Graph.Prune(now.Add(-24 * time.Hour))

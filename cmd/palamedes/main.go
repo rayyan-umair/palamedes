@@ -374,6 +374,7 @@ func cmdUninstall(args []string) error {
 	if left != "" {
 		fmt.Println("You can delete the last file: " + left)
 	}
+	fmt.Println("If you approved a firewall block and did not undo it, remove it in Terminal (Admin):\n  Remove-NetFirewallRule -DisplayName 'Palamedes-*'")
 	fmt.Println("Sysmon is part of Windows and stays on. To turn it off, in Terminal (Admin):\n  sysmon -u\n  Disable-WindowsOptionalFeature -Online -FeatureName Sysmon")
 	return nil
 }

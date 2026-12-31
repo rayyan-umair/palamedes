@@ -49,6 +49,7 @@ const (
 const (
 	IdleAfter     = 5 * time.Minute  // no input for this long means "away"
 	RecentWindow  = 5 * time.Minute  // earlier activities that still explain behaviour
+	SettleTime    = 3 * time.Second  // a terminal or tool must stay in front this long to count
 	ActiveWindow  = 30 * time.Second // input this recent means "actively working"
 	MaxConfidence = 0.97
 )
@@ -131,7 +132,11 @@ func (e *Engine) Observe(ev event.Event) {
 		if e.fg.app != v.app || e.fg.cat != v.cat {
 			e.fg = v
 		}
-		e.lastInput = later(e.lastInput, ev.Time) // switching windows is input
+		// Switching windows is input, unless nobody has been there for a
+		// while: a program can bring its own window to the front.
+		if e.lastInput.IsZero() || ev.Time.Sub(e.lastInput) < IdleAfter {
+			e.lastInput = later(e.lastInput, ev.Time)
+		}
 	case event.Input:
 		if ev.ActiveSecs > 0 {
 			e.lastInput = later(e.lastInput, ev.Time)
@@ -154,21 +159,55 @@ func (e *Engine) Declare(task string, now time.Time, ttl time.Duration) error {
 	return nil
 }
 
-// Current returns the estimate as of now.
+// inForce returns the activity in force at time now and those before it.
+//
+// Sysmon reports a program a moment after it started, when the program's
+// own window may already be in front. That window must not explain the
+// program that opened it, so whatever came to the front after now is left
+// out, as long as there is something earlier to go by. Windows that explain
+// a lot (see settles) must have been there for SettleTime as well: nobody
+// opens a terminal and types a command in less, but a script does.
+// Caller holds mu.
+func (e *Engine) inForce(now time.Time) (visit, []visit) {
+	counts := func(v visit) bool {
+		if settles[v.class] {
+			return !v.from.Add(SettleTime).After(now)
+		}
+		return !v.from.After(now)
+	}
+	if counts(e.fg) {
+		return e.fg, e.history
+	}
+	for i := len(e.history) - 1; i >= 0; i-- {
+		if counts(e.history[i]) {
+			return e.history[i], e.history[:i]
+		}
+	}
+	if len(e.history) > 0 {
+		return e.history[0], nil
+	}
+	return e.fg, nil
+}
+
+// settles are the activities that explain scripts and system commands.
+var settles = map[Class]bool{Terminal: true, Develop: true, Admin: true, Security: true}
+
+// Current returns the estimate as of now, which may be a moment ago.
 func (e *Engine) Current(now time.Time) Intent {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	in := Intent{At: now, App: e.fg.app, Category: e.fg.cat, Since: e.fg.from}
+	fg, history := e.inForce(now)
+	in := Intent{At: now, App: fg.app, Category: fg.cat, Since: fg.from}
 	if e.declared != "" && now.Before(e.declUntil) {
 		in.Declared = e.declared
 	}
-	for i := len(e.history) - 1; i >= 0; i-- {
-		h := e.history[i]
+	for i := len(history) - 1; i >= 0; i-- {
+		h := history[i]
 		if now.Sub(h.from) > RecentWindow+time.Minute {
 			break
 		}
-		if h.class != e.fg.class && h.class != Unknown && !contains(in.Recent, h.class) {
+		if h.class != fg.class && h.class != Unknown && !contains(in.Recent, h.class) {
 			in.Recent = append(in.Recent, h.class)
 		}
 	}
@@ -181,7 +220,7 @@ func (e *Engine) Current(now time.Time) Intent {
 		// No input observed yet: only once Palamedes has watched for
 		// IdleAfter without any can it say the user is away.
 		quiet = now.Sub(e.firstAt)
-		if quiet < IdleAfter && e.fg.app == "" {
+		if quiet < IdleAfter && fg.app == "" {
 			in.Class, in.Label, in.Confidence = Unknown, "unclear activity", 0.2
 			in.Reasons = append(in.Reasons, "no user activity observed yet")
 			return in
@@ -200,15 +239,15 @@ func (e *Engine) Current(now time.Time) Intent {
 		return in
 	}
 
-	in.Class = e.fg.class
+	in.Class = fg.class
 	if in.Class == "" {
 		in.Class = Unknown
 	}
-	in.Label = label(e.fg.cat)
+	in.Label = label(fg.cat)
 	conf := 0.25
 	if in.Class != Unknown {
 		conf = 0.55
-		in.Reasons = append(in.Reasons, fmt.Sprintf("%s is in front (%s)", nameOr(e.fg.app), e.fg.cat))
+		in.Reasons = append(in.Reasons, fmt.Sprintf("%s is in front (%s)", nameOr(fg.app), fg.cat))
 	} else {
 		in.Reasons = append(in.Reasons, "the foreground application is not recognized")
 	}
@@ -220,7 +259,7 @@ func (e *Engine) Current(now time.Time) Intent {
 		conf += 0.10
 		in.Reasons = append(in.Reasons, fmt.Sprintf("last input %s ago", short(quiet)))
 	}
-	if dwell := now.Sub(e.fg.from); !e.fg.from.IsZero() && dwell >= time.Minute {
+	if dwell := now.Sub(fg.from); !fg.from.IsZero() && dwell >= time.Minute {
 		conf += 0.05
 		in.Reasons = append(in.Reasons, fmt.Sprintf("in this application for %s", short(dwell)))
 	}

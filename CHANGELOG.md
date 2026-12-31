@@ -87,6 +87,23 @@ Palamedes can now be set up without a terminal, and can work with a company's AI
 - Fixed: re-running setup could fail to restart Palamedes, because the old process had not quite exited.
 - Hardened: elevated steps no longer run a script from the Temp folder; trust in LSASS readers and other
   system programs depends on their folder, not their name.
+- Final review. Fixed: closing a finding, and "delete my data" without the evidence, were forgotten at the
+  next restart; a restored finding could show another finding's question; its evidence records and the
+  recent activity were missing. Waking from sleep no longer reports silent sensors, and one that keeps
+  failing makes one finding instead of many. Setting the clock back no longer freezes estimates.
+- Hardened: isolation is two firewall rules instead of a changed default policy; suspending is verified
+  thread by thread and refused for programs Windows depends on; quarantine works between drives; alerts
+  and AI requests do not follow redirects; a stored AI key stays with its address; text in Slack and
+  Teams alerts cannot act as markup; an allow rule never covers credential access or tampering; the
+  console and the wizard no longer share a session cookie.
+- Tested on Windows 11 25H2 in a virtual machine: L1 to L7, suspend and isolate with undo, interruption and
+  uninstall passed on the final build.
+- New: a case study, `docs/CASE-STUDY.md` and `docs/Palamedes-Case-Study.pdf`.
+- Fixed after the live tests in the VM: a script that opened its own terminal window was scored as if the
+  user had been working in that terminal (0.26 instead of 0.65 or more), because Sysmon reports a program
+  a moment after its window appears. Behaviour is now weighed against what was in front before it, and a
+  window that opens by itself no longer makes an empty chair look busy.
+- The status bar names the exact build.
 - Fixed after the live tests in the VM: low and medium findings did not open in the console (it expected
   a list of actions where there was none); a test now asks every API for missing lists. One question
   card shows at a time instead of a stack over the page. `test-live.ps1` downloads with PowerShell,

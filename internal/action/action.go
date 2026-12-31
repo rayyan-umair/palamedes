@@ -287,16 +287,19 @@ func (m *Manager) Confirm(id, phrase string) (Action, error) {
 		m.mu.Unlock()
 		return Action{}, fmt.Errorf("action: no action %s", id)
 	}
+	var refused error
 	switch {
 	case m.mode != Execute:
-		m.mu.Unlock()
-		return *a, errors.New("action: switch to Execute mode to run actions")
+		refused = errors.New("action: switch to Execute mode to run actions")
 	case a.Status != StatusAwaiting && a.Status != StatusProposed:
-		m.mu.Unlock()
-		return *a, fmt.Errorf("action: %s is %s", id, a.Status)
+		refused = fmt.Errorf("action: %s is %s", id, a.Status)
 	case a.Tier >= T3 && strings.TrimSpace(phrase) != ConfirmPhrase:
+		refused = fmt.Errorf("action: type %s to approve a %s action", ConfirmPhrase, a.Tier)
+	}
+	if refused != nil {
+		snap := *a
 		m.mu.Unlock()
-		return *a, fmt.Errorf("action: type %s to approve a %s action", ConfirmPhrase, a.Tier)
+		return snap, refused
 	}
 	a.logf(m.now(), "Confirmed by the user.")
 	m.runLocked(a)
@@ -400,6 +403,15 @@ func (m *Manager) Reset() {
 	defer m.mu.Unlock()
 	m.actions, m.byID, m.nextID = nil, map[string]*Action{}, 0
 }
+
+// neverSuspend are programs Windows cannot run without: freezing one hangs
+// the computer, which is worse than most of what a finding could be about.
+var neverSuspend = map[string]bool{"system": true, "registry": true, "smss.exe": true, "csrss.exe": true, "wininit.exe": true,
+	"winlogon.exe": true, "services.exe": true, "lsass.exe": true, "svchost.exe": true, "dwm.exe": true, "explorer.exe": true,
+	"fontdrvhost.exe": true, "sihost.exe": true, "msmpeng.exe": true, "sysmon.exe": true, "sysmon64.exe": true, "palamedes.exe": true}
+
+// Suspendable reports whether a program may be suspended at all.
+func Suspendable(name string) bool { return !neverSuspend[strings.ToLower(name)] }
 
 // IsPublicIP reports whether ip is a routable internet address: Palamedes
 // never proposes blocking loopback, private or link-local addresses.

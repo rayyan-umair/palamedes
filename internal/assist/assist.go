@@ -100,6 +100,10 @@ func (m *Manager) Ask(findingID, severity, title, detail string, urgent, quiet b
 			m.urgent[day]++
 		}
 	}
+	return m.addLocked(findingID, severity, title, detail, interrupt, now)
+}
+
+func (m *Manager) addLocked(findingID, severity, title, detail string, interrupt bool, now time.Time) Question {
 	m.nextID++
 	q := &Question{
 		ID: fmt.Sprintf("Q-%05d", m.nextID), FindingID: findingID, Severity: severity, Created: now,
@@ -115,6 +119,14 @@ func (m *Manager) Ask(findingID, severity, title, detail string, urgent, quiet b
 	m.byID[q.ID] = q
 	m.compactLocked()
 	return *q
+}
+
+// AskAgain puts back a question that was waiting when Palamedes stopped.
+// It does not interrupt and does not count against today's budget.
+func (m *Manager) AskAgain(findingID, severity, title, detail string, asked time.Time) Question {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.addLocked(findingID, severity, title, detail, false, asked)
 }
 
 // maxQuestions bounds memory; the oldest answered questions go first.

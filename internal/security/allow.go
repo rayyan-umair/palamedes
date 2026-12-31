@@ -116,6 +116,9 @@ func (s *Engine) SetAllows(rs []AllowRule) {
 // matched against the actor, its parent and the user-facing origin, so a rule
 // for code.exe also covers the terminal and build tools it starts.
 func (s *Engine) allowed(at time.Time, class b.Class, dets []detect.Detection, programs ...string) (string, bool) {
+	if class == b.CredentialAccess || class == b.DefenseEvasion {
+		return "", false // also for a rule that names no classes
+	}
 	for _, d := range dets {
 		if d.Intrinsic {
 			return "", false // never suppressed, whatever the rules say

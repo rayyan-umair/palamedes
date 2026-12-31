@@ -84,6 +84,18 @@ func (m *Monitor) Beat(name string, at time.Time, errDetail string) *Change {
 	return nil
 }
 
+// Resume gives every sensor its full interval again from now, after the
+// whole computer was asleep.
+func (m *Monitor) Resume(now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sensors {
+		if s.LastBeat.Before(now) {
+			s.LastBeat = now
+		}
+	}
+}
+
 // Check marks sensors silent when their heartbeat is overdue and returns
 // every transition since the last check.
 func (m *Monitor) Check(now time.Time) []Change {

@@ -76,11 +76,25 @@ func (f *Foreground) Run(ctx context.Context, out chan<- event.Event) error {
 	var lastKey string
 	active, window := 0, time.Now()
 	nextBeat := time.Now()
+	var lastActive time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case now := <-tick.C:
+			// Someone is back at the keyboard: say so at once, and before the
+			// window they turn to, not at the end of the ten seconds.
+			here := idleFor() < time.Second+100*time.Millisecond
+			if here && now.Sub(lastActive) > 30*time.Second {
+				back := event.Event{Time: now, Kind: event.Input, Source: f.Name(), Host: f.host, User: f.user, ActiveSecs: 1}
+				if !send(ctx, out, back) {
+					return ctx.Err()
+				}
+			}
+			if here {
+				lastActive = now
+				active++
+			}
 			if pid, image, title, ok := foreground(); ok {
 				// The raw title is used for these two derivations only and
 				// goes out of scope at the end of this block.
@@ -95,9 +109,6 @@ func (f *Foreground) Run(ctx context.Context, out chan<- event.Event) error {
 						return ctx.Err()
 					}
 				}
-			}
-			if idleFor() < time.Second+100*time.Millisecond {
-				active++
 			}
 			if now.Sub(window) >= 10*time.Second {
 				if active > 0 {
