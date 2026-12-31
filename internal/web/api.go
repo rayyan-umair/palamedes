@@ -177,17 +177,18 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, errors.New("no such finding"))
 		return
 	}
-	var trace graph.Trace
+	trace := graph.Trace{Ancestry: []graph.Node{}, Children: []graph.Node{}, Effects: []graph.Hop{}}
 	if f.ProcessKey != "" {
 		trace = s.eng.Graph.Trace(f.ProcessKey, 3)
 	}
-	var actions []action.Action
+	// Lists are never null in the API: the console counts and loops over them.
+	actions := []action.Action{}
 	for _, a := range s.eng.Actions.List() {
 		if a.FindingID == f.ID {
 			actions = append(actions, a)
 		}
 	}
-	var records []evidence.Record
+	records := []evidence.Record{}
 	for _, seq := range f.EvidenceSeq {
 		if rec, ok := s.eng.Chain().Find(seq); ok {
 			records = append(records, rec)
@@ -318,6 +319,9 @@ func (s *Server) setTask(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getEvidence(w http.ResponseWriter, _ *http.Request) {
 	cps, _ := evidence.ReadCheckpoints(filepath.Join(s.eng.DataDir(), "checkpoints"))
+	if cps == nil {
+		cps = []evidence.Checkpoint{}
+	}
 	seq, head := s.eng.Chain().Head()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"records": s.eng.Chain().Tail(150), "seq": seq, "head": head, "checkpoints": cps,

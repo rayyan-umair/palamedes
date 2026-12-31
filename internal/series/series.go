@@ -205,12 +205,12 @@ func (r *Recorder) Window(since time.Time) ([]Minute, []Intent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	i := sort.Search(len(r.Minutes), func(i int) bool { return !r.Minutes[i].T.Before(since) })
-	mins := append([]Minute(nil), r.Minutes[i:]...)
+	mins := append([]Minute{}, r.Minutes[i:]...)
 	j := sort.Search(len(r.Intents), func(j int) bool { return !r.Intents[j].T.Before(since) })
 	if j > 0 {
 		j-- // include the estimate already in force at the window's start
 	}
-	return mins, append([]Intent(nil), r.Intents[j:]...)
+	return mins, append([]Intent{}, r.Intents[j:]...)
 }
 
 // HoursSince returns the hourly buckets since t.
@@ -218,7 +218,7 @@ func (r *Recorder) HoursSince(since time.Time) []Hour {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	i := sort.Search(len(r.Hours), func(i int) bool { return !r.Hours[i].T.Before(since) })
-	return append([]Hour(nil), r.Hours[i:]...)
+	return append([]Hour{}, r.Hours[i:]...)
 }
 
 // Reset forgets everything ("delete my data").

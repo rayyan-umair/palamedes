@@ -116,7 +116,7 @@ func TestLivePlan(t *testing.T) {
 			l1 := v.run("T1059.001", [][2]string{{`WindowsPowerShell\v1.0\powershell.exe`, "powershell.exe  -NoProfile -EncodedCommand " + enc}})
 			want("L1", l1, security.High)
 			front()
-			l2 := v.run("T1105", [][2]string{{"certutil.exe", `certutil.exe  -urlcache -split -f https://example.com "C:\Users\Public\palamedes-test.html"`}},
+			l2 := v.run("T1105", [][2]string{{`WindowsPowerShell\v1.0\powershell.exe`, `powershell.exe  -NoProfile -Command Invoke-WebRequest -UseBasicParsing https://example.com -OutFile C:\Users\Public\palamedes-test.html`}},
 				event.Event{Kind: event.Network, DestIP: "203.0.113.7", DestHost: "example.com", DestPort: 443})
 			want("L2", l2, security.High)
 			front()
@@ -144,5 +144,31 @@ func TestLivePlan(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestTerminalJustUsed is the same burst of discovery commands in the three
+// situations a tester meets. Using a terminal explains such commands, for
+// as long as it stays a recent activity.
+func TestTerminalJustUsed(t *testing.T) {
+	burst := func(situation string) float64 {
+		v := newLiveVM(t)
+		v.notepad()
+		if situation != "documents only" {
+			v.in(event.Event{Kind: event.Foreground, PID: 701, App: "windowsterminal.exe", Category: "terminal", Image: `C:\Program Files\WindowsApps\Terminal\WindowsTerminal.exe`})
+			v.in(event.Event{Kind: event.Input, ActiveSecs: 5})
+		}
+		if situation == "terminal a moment ago" {
+			v.notepad()
+		}
+		f := v.run("T1082", [][2]string{{"whoami.exe", "whoami  /all"}, {"ipconfig.exe", "ipconfig  /all"}, {"systeminfo.exe", "systeminfo"}, {"net.exe", "net  user"}, {"tasklist.exe", "tasklist"}, {"hostname.exe", "hostname"}})
+		if f == nil {
+			return 0
+		}
+		return f.Score
+	}
+	none, recent, front := burst("documents only"), burst("terminal a moment ago"), burst("terminal in front")
+	if none < 0.8 || recent < security.ReportAt || recent >= 0.6 || front >= recent {
+		t.Errorf("documents only %.2f, terminal a moment ago %.2f, terminal in front %.2f", none, recent, front)
 	}
 }

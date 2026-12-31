@@ -141,9 +141,11 @@ $runKey = "HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
 $defs = [ordered]@{
     L1 = @{ Name = "Encoded PowerShell"; Technique = "T1059.001"
             Cmd = "powershell.exe -NoProfile -EncodedCommand $enc"; Undo = $null }
-    L2 = @{ Name = "Download with certutil"; Technique = "T1105"
-            Cmd = "certutil.exe -urlcache -split -f https://example.com `"%PUBLIC%\palamedes-test.html`""
-            Undo = { Remove-Item "$env:PUBLIC\palamedes-test.html" -ErrorAction SilentlyContinue; certutil.exe -urlcache * delete | Out-Null } }
+    L2 = @{ Name = "Download with PowerShell"; Technique = "T1105"
+            # Not certutil: Defender blocks that before it starts, and Windows
+            # then shows an error box that holds the script up.
+            Cmd = "powershell.exe -NoProfile -Command Invoke-WebRequest -UseBasicParsing https://example.com -OutFile %PUBLIC%\palamedes-test.html"
+            Undo = { Remove-Item "$env:PUBLIC\palamedes-test.html" -ErrorAction SilentlyContinue } }
     L3 = @{ Name = "Run key"; Technique = "T1547.001"
             Cmd = "reg.exe add $runKey /v PalamedesTest /d C:\Windows\System32\notepad.exe /f"
             Undo = { Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name PalamedesTest -ErrorAction SilentlyContinue } }

@@ -243,12 +243,12 @@ function download(name, content, type = "text/markdown") {
 // ── Toasts and modals ────────────────────────────────────────────────────────
 
 function toast({ title, body, detail, kind = "info", actions = [], timeout = 7000, id }) {
-  const host = $("#toasts");
+  const host = $("#toasts"), sevKind = kind.split(" ")[0];
   if (id && host.querySelector(`[data-id="${CSS.escape(id)}"]`)) return () => {};
   let el;
   const close = () => { el.classList.add("out"); setTimeout(() => el.remove(), 180); };
-  el = h("div", { class: `toast ${kind}`, role: kind === "critical" ? "alert" : "status", dataset: id ? { id } : {} },
-    h("div", { class: "t-head" }, SEVERITIES.includes(kind) && h("span", { class: `sev sev-${kind}` }, glyph(kind)), h("span", { text: title }),
+  el = h("div", { class: `toast ${kind}`, role: sevKind === "critical" ? "alert" : "status", dataset: id ? { id } : {} },
+    h("div", { class: "t-head" }, SEVERITIES.includes(sevKind) && h("span", { class: `sev sev-${sevKind}` }, glyph(sevKind)), h("span", { text: title }),
       h("button", { class: "x", type: "button", "aria-label": "Dismiss", onClick: close }, icon("x"))),
     body && h("div", { class: "t-body", text: body }),
     detail && h("div", { class: "t-detail", text: detail }),
@@ -1583,8 +1583,15 @@ views.findings = {
     const d = await api.get(`/api/findings/${id}`).catch((e) => { toast({ title: "Finding not available", body: e.message, kind: "critical" }); return null; });
     if (!d || store.open !== id || !$("#ws-detail")) return;
     const top = pane.scrollTop;
+    for (const k of ["actions", "evidence", "intents"]) d[k] ||= [];
+    d.finding.signals ||= [];
     detail = d;
-    drawDetail();
+    try {
+      drawDetail();
+    } catch (e) { // say so; never leave the loading placeholder standing
+      console.error(e);
+      fill(pane, h("div", { class: "empty" }, icon("shield"), h("b", { text: "This finding could not be displayed" }), h("span", { text: `${id}: ${e.message}` })));
+    }
     if (keepScroll) pane.scrollTop = top; // live updates never throw the reader back to the top
   },
   on(type, data) {
@@ -1601,7 +1608,7 @@ function refreshDetail() {
 function closeDetail() { goto("findings"); }
 
 function drawDetail() {
-  const { finding: f, actions = [] } = detail;
+  const { finding: f, actions } = detail;
   const q = store.questions.find((x) => x.id === f.question_id);
   const tabs = [["summary", "Summary"], ["signals", "Signals", f.signals.length], ["tree", "Process tree"], ["response", "Response", actions.length],
     ["case", "Case", (f.notes || []).length], ["evidence", "Evidence"]];
@@ -1631,7 +1638,7 @@ function drawDetail() {
 const fact = (k, v) => h("div", {}, h("dt", { text: k }), h("dd", { text: v }));
 
 function tabBody(f, q) {
-  const { trace, actions = [], evidence = [], intents = [] } = detail;
+  const { trace, actions, evidence, intents } = detail;
   switch (store.tab) {
     case "summary": return summaryTab(f);
     case "signals": {
@@ -2077,10 +2084,14 @@ const handlers = {
     if (q.answered) document.querySelector(`#toasts [data-id="${CSS.escape(q.id)}"]`)?.remove();
     if (!known && q.interrupt && !q.answered) {
       notifyBrowser("Palamedes needs an answer", q.text, q.id);
-      toast({ title: "Was this you?", body: q.text, detail: contactLine(q.detail), kind: q.severity, timeout: 0, id: q.id, actions: [
+      // One question card at a time: the newest, with a way to the others.
+      document.querySelectorAll("#toasts .toast.ask").forEach((el) => el.remove());
+      const open = store.questions.filter((x) => !x.answered).length;
+      toast({ title: "Was this you?", body: q.text.replace(/^Was this you\?\s*/, ""), detail: contactLine(q.detail), kind: `${q.severity} ask`, timeout: 0, id: q.id, actions: [
         { label: "That was me", onClick: () => answer(q.id, "expected") },
         { label: "Not me", kind: "danger", onClick: () => answer(q.id, "unexpected") },
-        { label: "Investigate", kind: "ghost", onClick: () => goto(`findings/${q.finding_id}`) }] });
+        { label: "Investigate", kind: "ghost", onClick: () => goto(`findings/${q.finding_id}`) },
+        ...(open > 1 ? [{ label: `All ${open} questions`, kind: "ghost", onClick: () => goto("questions") }] : [])] });
     }
   },
   action(a) {

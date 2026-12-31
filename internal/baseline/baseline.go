@@ -387,6 +387,7 @@ func (b *Baseline) Explore() Exploration {
 	if len(days) > 14 {
 		days = days[len(days)-14:]
 	}
+	x.Days = make([]Day, 0, len(days))
 	for _, d := range days {
 		x.Days = append(x.Days, Day{Day: d, New: b.DayNew[d], Total: b.DayTotal[d]})
 	}

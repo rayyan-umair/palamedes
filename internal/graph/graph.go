@@ -268,7 +268,7 @@ func (g *Graph) ancestryLocked(key string, max int) []Node {
 func (g *Graph) Trace(key string, depth int) Trace {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
-	t := Trace{Ancestry: g.ancestryLocked(key, 32)}
+	t := Trace{Ancestry: g.ancestryLocked(key, 32), Children: []Node{}, Effects: []Hop{}}
 
 	type item struct {
 		key   string

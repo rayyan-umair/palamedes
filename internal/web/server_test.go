@@ -11,14 +11,19 @@
 package web
 
 import (
+	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"palamedes/internal/action"
 	"palamedes/internal/engine"
+	"palamedes/internal/event"
 )
 
 func newServer(t *testing.T) (*Server, http.Handler) {
@@ -130,4 +135,75 @@ func TestAssetsCompressAndRevalidate(t *testing.T) {
 	if p := do(h, "GET", "/app.js", "127.0.0.1:7470", nil, nil, ""); p.Code != http.StatusUnauthorized {
 		t.Fatalf("app.js without a session: %d", p.Code)
 	}
+}
+
+// TestEveryFindingHasLists covers findings of every severity: a low one has
+// no proposed actions, and the console must still get a list, not null.
+func TestEveryFindingHasLists(t *testing.T) {
+	s, h := newServer(t)
+	host := "127.0.0.1:7470"
+	cookie := do(h, "GET", "/?token="+s.token, host, nil, nil, "").Result().Cookies()[0]
+	paths := []string{"/api/state", "/api/events", "/api/findings", "/api/questions", "/api/actions", "/api/tasks", "/api/evidence", "/api/privacy", "/api/rules",
+		"/api/timeline?minutes=60", "/api/trends", "/api/coverage", "/api/baseline", "/api/health", "/api/search?q=zzz", "/api/allow", "/api/settings"}
+	check := func(when string) {
+		t.Helper()
+		for _, p := range paths {
+			w := do(h, "GET", p, host, cookie, nil, "")
+			var v any
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+				t.Errorf("%s: GET %s = %d", when, p, w.Code)
+			}
+			for _, at := range nulls(v, "") {
+				t.Errorf("%s: GET %s: %s is null", when, p, at)
+			}
+		}
+	}
+	check("before any event")
+	now := time.Now().Add(-time.Hour)
+	in := func(e event.Event) {
+		now = now.Add(time.Second)
+		e.Time, e.Source, e.Host, e.User = now, "sysmon", "PC", `PC\u`
+		if err := s.eng.Ingest(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const sys32 = `C:\Windows\System32\`
+	s.eng.SetMode(action.Assist)
+	in(event.Event{Kind: event.ProcessStart, Key: "ex", PID: 10, Image: `C:\Windows\explorer.exe`})
+	in(event.Event{Kind: event.ProcessStart, Key: "a", ParentKey: "ex", PID: 11, Image: `C:\Users\u\Downloads\tool.exe`, ParentImage: `C:\Windows\explorer.exe`, CommandLine: "tool.exe"})
+	in(event.Event{Kind: event.ProcessStart, Key: "b", ParentKey: "a", PID: 12, Image: sys32 + "cmd.exe", ParentImage: `C:\Users\u\Downloads\tool.exe`, CommandLine: "cmd.exe"})
+	in(event.Event{Kind: event.ProcessStart, Key: "p", ParentKey: "ex", PID: 14, Image: sys32 + "schtasks.exe", ParentImage: `C:\Windows\explorer.exe`, CommandLine: "schtasks /create /tn x /tr notepad.exe /sc once /st 23:59"})
+	in(event.Event{Kind: event.ProcessOpen, Key: "c", PID: 13, Image: `C:\Users\u\Downloads\x.exe`, TargetImage: sys32 + "lsass.exe", Access: "0x1010"})
+	fs := s.eng.Security.Findings(false)
+	without := 0
+	for _, f := range fs {
+		if len(f.ActionIDs) == 0 {
+			without++
+		}
+		paths = append(paths, "/api/findings/"+f.ID)
+	}
+	if without == 0 {
+		t.Fatalf("no finding without actions among %d: the case this test is for", len(fs))
+	}
+	check("with findings")
+}
+
+// nulls lists where v holds a JSON null.
+func nulls(v any, at string) (out []string) {
+	switch x := v.(type) {
+	case nil:
+		return []string{at}
+	case map[string]any:
+		for k, y := range x {
+			if k == "data" { // an evidence record as it was signed
+				continue
+			}
+			out = append(out, nulls(y, at+"."+k)...)
+		}
+	case []any:
+		for i, y := range x {
+			out = append(out, nulls(y, fmt.Sprintf("%s[%d]", at, i))...)
+		}
+	}
+	return out
 }

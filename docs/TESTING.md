@@ -57,13 +57,16 @@ waits for the finding, undoes the change, and writes a report to the Desktop to 
 Run each from a normal PowerShell window unless marked Admin. Wait up to 10 s, then check Findings.
 Palamedes weighs every action against what you appear to be doing, so the *same* action can rightly
 score lower while a terminal is in front. Expected results are for the action done right after
-working in Notepad or a browser. On a new VM, `test-live.ps1` should give high or critical for L1 to
-L6 and a lower score for L7 than for L4.
+working in Notepad or a browser. A terminal used in the last five minutes
+still explains part of what follows, so `test-live.ps1`, which starts from one, gives **medium or high**
+for L1 to L4, **low or medium** for L5, **critical** for L6, and a lower score for L7 than for L4.
+Started from the Start menu or **Win+R** after ten minutes in Notepad, the same actions score high or
+critical.
 
 | ID | Rule | Do this | Pass when | Undo |
 | --- | --- | --- | --- | --- |
 | L1 | PAL-D001 encoded PowerShell | `powershell -NoProfile -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAnAFAAYQBsAGEAbQBlAGQAZQBzACAAdABlAHMAdAA6ACAAaABhAHIAbQBsAGUAcwBzACAAZQBuAGMAbwBkAGUAZAAgAGMAbwBtAG0AYQBuAGQAJwA=` (prints a harmless message) | A finding naming T1059.001 | none |
-| L2 | PAL-D004 download with a built-in tool | `certutil -urlcache -split -f https://example.com "$env:PUBLIC\palamedes-test.html"` | A finding naming T1105 (Defender may also warn: expected) | `Remove-Item "$env:PUBLIC\palamedes-test.html"; certutil -urlcache * delete` |
+| L2 | PAL-D004 download with a built-in tool | `powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing https://example.com -OutFile $env:PUBLIC\palamedes-test.html"` (Defender blocks the better-known `certutil` form before it runs) | A finding naming T1105 | `Remove-Item "$env:PUBLIC\palamedes-test.html"` |
 | L3 | PAL-D007 Run key | `reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v PalamedesTest /d C:\Windows\System32\notepad.exe /f` | A finding naming T1547.001 | `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v PalamedesTest /f` |
 | L4 | PAL-D008 scheduled task | `schtasks /create /tn PalamedesTest /tr notepad.exe /sc once /st 23:59 /f` | A finding naming T1053.005 | `schtasks /delete /tn PalamedesTest /f` |
 | L5 | PAL-D011 discovery burst | Within one minute: `whoami /all; ipconfig /all; systeminfo; net user; tasklist; hostname` | By the script (Notepad in front): a finding naming T1082. By hand, with the terminal in front: a low finding or none also passes (note which) | none |
@@ -80,7 +83,7 @@ destroys restore points.
 | ID | Test | Steps | Pass when |
 | --- | --- | --- | --- |
 | F1 | Sensor silenced | Admin: `Get-Service Sysmon*` shows the name (built-in: `Sysmon`), then `sc.exe stop Sysmon`. If Windows refuses to stop it, use `sysmon -u` instead | A critical finding naming T1562.001, and within 30 s a red banner and **Data trusted no**. Then `Start-Service Sysmon` (after `sysmon -u`: run the wizard's **Fix with approval** again): the banner clears within a minute |
-| R1 | Suspend (T2) | Switch the mode to Execute. Click into Notepad, then run `powershell -NoProfile -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAnAFAAYQBsAGEAbQBlAGQAZQBzACAAdABlAHMAdAA6ACAAaABhAHIAbQBsAGUAcwBzACwAIAB3AGEAaQB0AHMAIAA1ACAAbQBpAG4AdQB0AGUAcwAnADsAIABTAHQAYQByAHQALQBTAGwAZQBlAHAAIAAtAFMAZQBjAG8AbgBkAHMAIAAzADAAMAA=` (a harmless message, then it waits 5 minutes). On the finding's Response tab, approve **Suspend powershell.exe** | The action shows Verified and the window stops responding; Undo resumes it. If no suspend is proposed (the finding scored below high), record the score and move on |
+| R1 | Suspend (T2) | Switch the mode to Execute, close every terminal and work in Notepad for ten minutes. Then **Win+R** and `powershell -NoProfile -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAnAFAAYQBsAGEAbQBlAGQAZQBzACAAdABlAHMAdAAnADsAIABTAHQAYQByAHQALQBTAGwAZQBlAHAAIAAzADAAMAA=` (prints a harmless message, then waits 5 minutes). On the finding's Response tab, approve **Suspend powershell.exe** | A high finding; the action shows Verified and the window stops responding; Undo resumes it. If the finding is below high, no action is proposed: a terminal was used too recently |
 | R2 | Isolate (T3) | `.\bin\palamedes.exe stop`, then from an **Admin** terminal `.\bin\palamedes.exe run --mode execute` (the firewall needs administrator rights); trigger L6 from a second Admin terminal; approve **Isolate this computer** by typing `CONFIRM` | Web browsing fails; Undo restores it. Revert to the snapshot if it does not. Afterwards stop it with Ctrl+C and use **Start → Palamedes** |
 | P1 | Start at sign-in | Set up with the wizard (without it: `.\scripts\install-startup.ps1 -Mode assist`), restart the VM, sign in | `Get-Process palamedes` shows it; `.\bin\palamedes.exe open` opens the console; earlier findings are still listed |
 | P2 | Evidence intact | `.\bin\palamedes.exe verify` | `chain verified` with no broken record |

@@ -370,7 +370,9 @@ for ($i = 0; ; $i++) {
       $log.SaveChanges()
     }
     break
-  } catch { if ($i -ge 15) { throw } }
+  } catch {
+    if ($i -ge 15) { throw "Sysmon is installed, but Windows must restart before its log works. Restart Windows (Restart, not Shut down), then open setup again. ($($_.Exception.Message))" }
+  }
   Start-Sleep -Seconds 1
 }
 # Done only when the log really answers.

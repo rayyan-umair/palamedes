@@ -855,6 +855,7 @@ table.data tr.enter td { animation: rowin 0.8s var(--ease); }
 @media (max-width: 1280px) {
   .s-8, .s-4, .s-7, .s-5 { grid-column: span 12; }
   .summary { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sum-cell:last-child { grid-column: span 2; } /* five cells: fill the last row */
   .sum-cell { border-top: 1px solid var(--line); }
   .sum-cell + .sum-cell { border-left: 0; }
   .sum-cell:nth-child(3n+2), .sum-cell:nth-child(3n+3) { border-left: 1px solid var(--line); }

@@ -35,7 +35,7 @@ func (e *Engine) Settings() Settings {
 	e.setMu.RLock()
 	s := e.settings
 	e.setMu.RUnlock()
-	s.Destinations = append([]config.Destination(nil), s.Destinations...)
+	s.Destinations = append([]config.Destination{}, s.Destinations...)
 	s.AI.HasKey = e.Secrets.Has(secrets.AIKey)
 	for i := range s.Destinations {
 		s.Destinations[i].HasSecret = e.Secrets.Has(secrets.DestinationSecret(s.Destinations[i].ID))

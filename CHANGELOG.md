@@ -87,6 +87,11 @@ Palamedes can now be set up without a terminal, and can work with a company's AI
 - Fixed: re-running setup could fail to restart Palamedes, because the old process had not quite exited.
 - Hardened: elevated steps no longer run a script from the Temp folder; trust in LSASS readers and other
   system programs depends on their folder, not their name.
+- Fixed after the live tests in the VM: low and medium findings did not open in the console (it expected
+  a list of actions where there was none); a test now asks every API for missing lists. One question
+  card shows at a time instead of a stack over the page. `test-live.ps1` downloads with PowerShell,
+  because Defender blocks `certutil` before it starts; the test plan says what a recently used
+  terminal does to the scores.
 - Fixed after the first VM test: granting access to the Sysmon log failed when Windows had not started
   the log yet; setup now waits, and asks for a restart only when one is needed. The Windows check looks
   at the full build number, because early 24H2 and 25H2 builds have no built-in Sysmon.
